@@ -1,10 +1,12 @@
 import * as C from './calc.js';
 
-const BUILD = '67716dd63f';
+const BUILD = '307935360a';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
 let datos = cargar();
+// Pide al navegador que no borre los datos de la app si falta espacio o hace limpieza.
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* sin soporte */ }
 let mes = C.claveMes(C.hoyISO());
 let año = añoDeHoy(); // primer mes del año que se ve en el Historial
 let rango = null; // en el Historial, { desde, hasta } si se mira un rango de meses en vez del año
@@ -39,6 +41,8 @@ function cargar() {
     if (raw) {
       const r = C.validarCopia(JSON.parse(raw));
       if (r.ok) return conIconos(r.datos);
+      // Hay datos pero no pasan la validación: se aparta una copia antes de que un guardado los pise.
+      try { localStorage.setItem(CLAVE_DATOS + '-rescate', raw); } catch (e2) { /* sin sitio */ }
     }
   } catch (e) { /* almacenamiento bloqueado o dañado: empezamos de cero */ }
   return C.datosIniciales();
