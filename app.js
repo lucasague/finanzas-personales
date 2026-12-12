@@ -1,6 +1,6 @@
 import * as C from './calc.js';
 
-const BUILD = '2d6635a7b5';
+const BUILD = '30ebb935aa';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -21,6 +21,8 @@ let volverADeuda = false; // al cerrar la hoja de un abono, se vuelve a la ficha
 let editandoEsperado = null; // grupo del ingreso esperado en edición, o null si es nuevo
 let ultimaCategoria = { gasto: null, ingreso: null };
 let ultimaMoneda = null;
+let ultimaMonedaBase = null; // la moneda en que se cobró la última vez (p. ej. la de la tarjeta)
+let monedaBasePedida; // al abrir: la moneda de cobro guardada en el movimiento que se edita (undefined = elegir sola)
 let ultimaCuenta = null;
 let catAbiertas = new Set(); // en Ajustes, las categorías con las subcategorías a la vista
 let baseTocada = false; // si la persona ha escrito a mano lo que le costó en la moneda principal
@@ -981,7 +983,9 @@ function abrirMovimiento(id = null, tipoInicial = 'gasto', fechaInicial = null) 
   const moneda = m ? (m.moneda || datos.moneda) : (ultimaMoneda || datos.moneda);
   $('#mov-moneda').innerHTML = Object.keys(C.MONEDAS)
     .map((cod) => `<label><input type="radio" name="moneda" value="${cod}" ${cod === moneda ? 'checked' : ''}><span>${cod}</span></label>`).join('');
-  baseTocada = !!(m && m.importeBase && m.monedaBase === datos.moneda);
+  monedaBasePedida = m ? (m.importeBase && m.monedaBase ? m.monedaBase : '') : undefined;
+  $('#mov-base-moneda').innerHTML = '';
+  baseTocada = !!(m && m.importeBase && m.monedaBase);
   $('#mov-importe-base').value = baseTocada ? C.importeEditable(m.importeBase) : '';
   const tipo = m ? m.tipo : tipoInicial;
   document.querySelector(`#form-mov input[name="tipo"][value="${tipo}"]`).checked = true;
@@ -1021,23 +1025,39 @@ function actualizarDivision() {
 // Si el movimiento va en otra moneda, pide lo que costó en la principal y lo propone con el último tipo de cambio.
 const monedaMov = () => document.querySelector('#mov-moneda input:checked')?.value || datos.moneda;
 
+/** La moneda en que se cobró (la de la tarjeta), o '' si no hay equivalente que apuntar. */
+const monedaCobro = () => $('#mov-base-moneda').value || '';
+
 function actualizarBase() {
   const moneda = monedaMov();
-  const otra = moneda !== datos.moneda;
-  $('#mov-base').hidden = !otra;
-  if (!otra) return;
-  $('#mov-base-etiqueta').textContent = `${tipoMov() === 'ingreso' ? 'Lo que recibiste' : 'Lo que te costó'} en ${nombreCorto[datos.moneda] || datos.moneda} (opcional)`;
+  // Se puede apuntar lo que costó en cualquier moneda distinta a la del ticket, no solo en la principal.
+  const opciones = Object.keys(C.MONEDAS).filter((c) => c !== moneda);
+  const sel = $('#mov-base-moneda');
+  const porDefecto = () => (ultimaMonedaBase && opciones.includes(ultimaMonedaBase) ? ultimaMonedaBase
+    : (moneda !== datos.moneda ? datos.moneda : ''));
+  let elegida;
+  if (monedaBasePedida !== undefined) elegida = monedaBasePedida; // al editar: la que ya tenía
+  else if (sel.options.length && (sel.value === '' || opciones.includes(sel.value))) elegida = sel.value; // se conserva la elección
+  else elegida = porDefecto();
+  monedaBasePedida = undefined;
+  if (elegida && !opciones.includes(elegida)) elegida = porDefecto();
+  sel.innerHTML = '<option value="">Ninguna (pagué directo en esa moneda)</option>'
+    + opciones.map((c) => `<option value="${c}" ${c === elegida ? 'selected' : ''}>${esc(nombreCorto[c] || c)}</option>`).join('');
+  const cobro = sel.value;
+  $('#mov-base-campos').hidden = !cobro;
+  if (!cobro) { $('#mov-tasa').textContent = ''; return; }
+  $('#mov-base-etiqueta').textContent = `${tipoMov() === 'ingreso' ? 'Lo que recibiste' : 'Lo que te costó'} en ${nombreCorto[cobro] || cobro} (opcional)`;
   const importe = C.parseImporte($('#mov-importe').value);
   const fecha = C.esFechaISO($('#mov-fecha').value) ? $('#mov-fecha').value : C.hoyISO();
   const otros = datos.movimientos.filter((x) => x.id !== editandoMov);
-  const t = C.tasa(C.tasasImplicitas(otros), moneda, datos.moneda, C.claveMes(fecha));
+  const t = C.tasa(C.tasasImplicitas(otros), moneda, cobro, C.claveMes(fecha));
   // Opcional: lo propuesto solo se ve de sombra; se guarda únicamente lo que la persona escribe.
   $('#mov-importe-base').placeholder = importe != null && t != null ? C.importeEditable(Math.round(importe * t)) : '0';
   const base = C.parseImporte($('#mov-importe-base').value);
   const nota = $('#mov-tasa');
-  if (importe != null && base != null) nota.textContent = `Tipo de cambio: ${C.textoTipoDeCambio(moneda, datos.moneda, base / importe)}`;
+  if (importe != null && base != null) nota.textContent = `Tipo de cambio: ${C.textoTipoDeCambio(moneda, cobro, base / importe)}`;
   else if (t == null) nota.textContent = 'Si fue una compra con dos monedas, escribe cuánto te cobraron. Si no, déjalo vacío.';
-  else nota.textContent = 'Déjalo vacío si pagaste en esta moneda. Se convierte solo en las estadísticas.';
+  else nota.textContent = 'Déjalo vacío si no quieres apuntarlo. Se convierte solo en las estadísticas.';
 }
 
 function guardarMovimiento() {
@@ -1048,8 +1068,10 @@ function guardarMovimiento() {
   if (importe == null) { err.textContent = 'Escribe un importe mayor que cero.'; err.hidden = false; $('#mov-importe').focus(); return; }
   if (!C.esFechaISO(fecha)) { err.textContent = 'Elige una fecha.'; err.hidden = false; return; }
   let importeBase = null;
-  if (moneda !== datos.moneda) {
+  const cobro = monedaCobro();
+  if (cobro && cobro !== moneda) {
     importeBase = C.parseImporte($('#mov-importe-base').value);
+    if (importeBase) ultimaMonedaBase = cobro;
   }
   const tipo = tipoMov();
   const cat = catSeleccionada();
@@ -1062,14 +1084,14 @@ function guardarMovimiento() {
     if (!catElegida2) { err.textContent = 'Elige la segunda categoría.'; err.hidden = false; return; }
   }
   const campos = {
-    tipo, importe, moneda, importeBase, monedaBase: importeBase ? datos.moneda : null,
+    tipo, importe, moneda, importeBase, monedaBase: importeBase ? cobro : null,
     categoria: cat, cuenta: cta, nota: $('#mov-nota').value.trim().slice(0, 200), fecha,
   };
   let segunda = null;
   if (dividir) {
     const r2 = (x) => Math.round(x * 100) / 100;
     const base2 = importeBase ? r2(importeBase * importe2 / importe) : null;
-    segunda = { ...campos, importe: importe2, importeBase: base2, monedaBase: base2 ? datos.moneda : null, categoria: catElegida2 };
+    segunda = { ...campos, importe: importe2, importeBase: base2, monedaBase: base2 ? cobro : null, categoria: catElegida2 };
     campos.importe = r2(importe - importe2);
     campos.importeBase = importeBase ? r2(importeBase - base2) : null;
   }
@@ -2970,6 +2992,7 @@ for (const r of document.querySelectorAll('#form-mov input[name="tipo"]')) {
   });
 }
 $('#mov-moneda').addEventListener('change', () => { baseTocada = false; actualizarBase(); });
+$('#mov-base-moneda').addEventListener('change', () => { baseTocada = false; $('#mov-importe-base').value = ''; actualizarBase(); });
 $('#mov-importe').addEventListener('input', () => { actualizarBase(); actualizarDivision(); });
 $('#mov-importe2').addEventListener('input', actualizarDivision);
 $('#mov-fecha').addEventListener('change', actualizarBase);
