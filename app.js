@@ -1,6 +1,6 @@
 import * as C from './calc.js';
 
-const BUILD = '307935360a';
+const BUILD = 'abc4051c6a';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -935,6 +935,7 @@ function pintarChips(seleccion, parte = 1) {
     padre = ruta[nivel].id;
   }
   if (ruta.length > 1) html += `<p class="se-guarda">Se guarda en: ${esc(ruta.map((c) => c.nombre).join(' › '))}</p>`;
+  html += `<button type="button" class="boton" data-accion="nueva-cat-mov" data-parte="${parte}">+ Nueva categoría</button>`;
   $(parte === 1 ? '#mov-categorias' : '#mov-categorias2').innerHTML = html;
 }
 
@@ -1225,13 +1226,15 @@ function pintarPadres(seleccion) {
     + opciones.map((f) => `<option value="${esc(f.categoria.id)}" ${f.categoria.id === seleccion ? 'selected' : ''}>${esc(C.textoRuta(datos.categorias, f.categoria.id))}</option>`).join('');
 }
 
-function abrirCategoria(id = null) {
+let catDesdeMov = null; // si la categoría nueva se crea desde el formulario de un movimiento: { parte, idsAntes }
+
+function abrirCategoria(id = null, tipoInicial = 'gasto') {
   editandoCat = id;
   const c = id ? datos.categorias.find((x) => x.id === id) : null;
   $('#dlg-cat-titulo').textContent = c ? 'Editar categoría' : 'Nueva categoría';
   $('#cat-emoji').value = c ? c.emoji : '🏷️';
   $('#cat-nombre').value = c ? c.nombre : '';
-  document.querySelector(`#form-cat input[name="cat-tipo"][value="${c ? c.tipo : 'gasto'}"]`).checked = true;
+  document.querySelector(`#form-cat input[name="cat-tipo"][value="${c ? c.tipo : tipoInicial}"]`).checked = true;
   pintarPadres(c ? c.padre : null);
   $('#cat-presupuesto').value = c && c.presupuesto ? C.importeEditable(c.presupuesto) : '';
   $('#cat-presupuesto-campo').hidden = tipoCat() === 'ingreso';
@@ -1285,6 +1288,13 @@ function guardarCategoria() {
   if (!guardar()) { datos.categorias = JSON.parse(antes); datos.sinColocar = sinColocarAntes; return; }
   $('#dlg-cat').close();
   aviso('Categoría guardada');
+  if (catDesdeMov) {
+    // Creada desde el formulario de un movimiento: queda elegida ahí.
+    const { parte, idsAntes } = catDesdeMov;
+    catDesdeMov = null;
+    const nueva = datos.categorias.find((x) => !idsAntes.has(x.id));
+    if (nueva && $('#dlg-mov').open) pintarChips(nueva.id, parte);
+  }
   pintar();
 }
 
@@ -2760,7 +2770,11 @@ document.addEventListener('click', (e) => {
       catAbiertas = catAbiertas.size ? new Set() : new Set(datos.categorias.filter((c) => C.hijasDe(datos.categorias, c.id).length).map((c) => c.id));
       pintarAjustes();
       break;
-    case 'nueva-cat': abrirCategoria(); break;
+    case 'nueva-cat': catDesdeMov = null; abrirCategoria(); break;
+    case 'nueva-cat-mov':
+      catDesdeMov = { parte: Number(el.dataset.parte) || 1, idsAntes: new Set(datos.categorias.map((x) => x.id)) };
+      abrirCategoria(null, tipoMov());
+      break;
     case 'borrar-cat': borrarCategoria(); break;
     case 'archivar-cat': archivarCategoria(); break;
     case 'ver-movs-cat': { const id = editandoCat; $('#dlg-cat').close(); verMovimientosDeCat(id); break; }
