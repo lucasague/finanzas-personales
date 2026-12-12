@@ -1,6 +1,6 @@
 import * as C from './calc.js';
 
-const BUILD = 'abc4051c6a';
+const BUILD = '2d6635a7b5';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -1223,20 +1223,26 @@ function tipoCat() {
 function pintarPadres(seleccion) {
   const opciones = C.padresPosibles(datos.categorias, editandoCat, tipoCat());
   $('#cat-padre').innerHTML = '<option value="">Ninguna (es una categoría principal)</option>'
-    + opciones.map((f) => `<option value="${esc(f.categoria.id)}" ${f.categoria.id === seleccion ? 'selected' : ''}>${esc(C.textoRuta(datos.categorias, f.categoria.id))}</option>`).join('');
+    + opciones.map((f) => `<option value="${esc(f.categoria.id)}" ${f.categoria.id === seleccion ? 'selected' : ''}>${esc(C.textoRuta(datos.categorias, f.categoria.id))}</option>`).join('')
+    + (editandoCat ? '' : '<option value="__nueva">+ Crear una categoría nueva para meterla dentro…</option>');
 }
 
+let borradorHija = null; // la categoría a medias mientras se crea la de arriba donde irá dentro: { nombre, emoji, tipo, presupuesto }
 let catDesdeMov = null; // si la categoría nueva se crea desde el formulario de un movimiento: { parte, idsAntes }
 
-function abrirCategoria(id = null, tipoInicial = 'gasto') {
+function abrirCategoria(id = null, tipoInicial = 'gasto', borrador = null, padreInicial = null) {
   editandoCat = id;
   const c = id ? datos.categorias.find((x) => x.id === id) : null;
   $('#dlg-cat-titulo').textContent = c ? 'Editar categoría' : 'Nueva categoría';
   $('#cat-emoji').value = c ? c.emoji : '🏷️';
   $('#cat-nombre').value = c ? c.nombre : '';
   document.querySelector(`#form-cat input[name="cat-tipo"][value="${c ? c.tipo : tipoInicial}"]`).checked = true;
-  pintarPadres(c ? c.padre : null);
-  $('#cat-presupuesto').value = c && c.presupuesto ? C.importeEditable(c.presupuesto) : '';
+  if (borrador) {
+    $('#cat-emoji').value = borrador.emoji;
+    $('#cat-nombre').value = borrador.nombre;
+  }
+  pintarPadres(c ? c.padre : padreInicial);
+  $('#cat-presupuesto').value = c && c.presupuesto ? C.importeEditable(c.presupuesto) : (borrador?.presupuesto || '');
   $('#cat-presupuesto-campo').hidden = tipoCat() === 'ingreso';
   $('#cat-borrar').hidden = !c;
   $('#cat-ver-movs').hidden = !c || !datos.movimientos.some((m) => m.categoria === c.id);
@@ -1246,7 +1252,7 @@ function abrirCategoria(id = null, tipoInicial = 'gasto') {
   $('[data-accion="pasar-cat"]').hidden = !c || !datos.categorias.some((x) => x.tipo === c.tipo && x.id !== c.id);
   $('#cat-mover-aqui').hidden = !c || c.archivada;
   $('#cat-error').hidden = true;
-  $('#dlg-cat').showModal();
+  if (!$('#dlg-cat').open) $('#dlg-cat').showModal();
   if (!c) setTimeout(() => $('#cat-nombre').focus(), 50);
 }
 
@@ -1288,11 +1294,20 @@ function guardarCategoria() {
   if (!guardar()) { datos.categorias = JSON.parse(antes); datos.sinColocar = sinColocarAntes; return; }
   $('#dlg-cat').close();
   aviso('Categoría guardada');
+  if (borradorHija) {
+    // Era la de arriba: se vuelve a la que se estaba creando, ya dentro de ella.
+    const b = borradorHija;
+    borradorHija = null;
+    const arriba = datos.categorias.findLast((x) => x.nombre === nombre && x.tipo === tipo);
+    abrirCategoria(null, b.tipo, b, arriba ? arriba.id : null);
+    pintar();
+    return;
+  }
   if (catDesdeMov) {
     // Creada desde el formulario de un movimiento: queda elegida ahí.
     const { parte, idsAntes } = catDesdeMov;
     catDesdeMov = null;
-    const nueva = datos.categorias.find((x) => !idsAntes.has(x.id));
+    const nueva = datos.categorias.findLast((x) => !idsAntes.has(x.id));
     if (nueva && $('#dlg-mov').open) pintarChips(nueva.id, parte);
   }
   pintar();
@@ -2966,6 +2981,20 @@ $('#cat-nombre').addEventListener('input', () => {
   if (actual && actual !== C.EMOJI_CATEGORIA_NUEVA && actual !== iconoSugerido) return;
   const e = C.emojiPorNombre($('#cat-nombre').value);
   if (e) { $('#cat-emoji').value = e; iconoSugerido = e; }
+});
+$('#cat-padre').addEventListener('change', () => {
+  if ($('#cat-padre').value !== '__nueva') return;
+  const tipo = tipoCat();
+  borradorHija = { nombre: $('#cat-nombre').value, emoji: $('#cat-emoji').value, tipo, presupuesto: $('#cat-presupuesto').value };
+  abrirCategoria(null, tipo);
+  $('#dlg-cat-titulo').textContent = 'Nueva categoría (la de arriba)';
+});
+// Si se cierra la de arriba sin guardarla, se vuelve a la que se estaba creando.
+$('#dlg-cat').addEventListener('close', () => {
+  if (!borradorHija) return;
+  const b = borradorHija;
+  borradorHija = null;
+  abrirCategoria(null, b.tipo, b);
 });
 for (const r of document.querySelectorAll('#form-cat input[name="cat-tipo"]')) {
   r.addEventListener('change', () => {
