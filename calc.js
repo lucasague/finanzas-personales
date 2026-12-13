@@ -1433,6 +1433,7 @@ export function prepararWallet(filas, datos) {
     const importeBase = moneda !== 'MXN' && Number.isFinite(ref) && ref > 0 ? ref : null;
     const etiquetas = (f.labels || '').split('|').map((x) => x.trim()).filter(Boolean);
     const nota = [f.note, ...etiquetas].filter(Boolean).join(' · ').slice(0, 200);
+    const etiquetasMov = parseEtiquetas(etiquetas.join(','));
     const creado = new Date((f.date || '').replace(' ', 'T')).getTime();
     movimientos.push({
       id: nuevoId() + movimientos.length.toString(36),
@@ -1444,6 +1445,7 @@ export function prepararWallet(filas, datos) {
       categoria,
       cuenta,
       nota,
+      etiquetas: etiquetasMov,
       fecha,
       creado: Number.isFinite(creado) ? creado : 0,
       origen: 'wallet',
@@ -1876,7 +1878,7 @@ export function filtroVacio() {
 export function filtroActivo(f) {
   if (!f) return false;
   return f.cantidad != null || f.cantidadHasta != null || !!f.cuenta || !!f.desde || !!f.hasta
-    || !!f.categoria || !!f.tipo || !!String(f.texto || '').trim();
+    || !!f.categoria || !!f.tipo || !!String(f.texto || '').trim() || !!f.etiqueta;
 }
 
 /**
@@ -1913,10 +1915,11 @@ export function buscarMovimientos(movimientos, transferencias, cuentas, categori
       if (f.cuenta && !esDeCuenta(m.cuenta)) continue;
       if (!enFechas(m.fecha) || !dice(m.nota)) continue;
       if (cats && !cats.has(m.categoria)) continue;
+      if (f.etiqueta && !tieneEtiqueta(m, f.etiqueta)) continue;
       res.push(m);
     }
   }
-  if ((!f.tipo || f.tipo === 'trans') && !cats) {
+  if ((!f.tipo || f.tipo === 'trans') && !cats && !f.etiqueta) {
     for (const t of transferencias || []) {
       if (!(cuadra(t.sale) || cuadra(t.llega))) continue;
       if (f.cuenta && !esDeCuenta(t.desde) && !esDeCuenta(t.hacia)) continue;
@@ -2134,4 +2137,60 @@ export function agruparPorCategoria(items) {
     categoria,
     items: mapa.get(categoria).slice().sort((a, b) => a.texto.localeCompare(b.texto, 'es')),
   }));
+}
+
+// ---------- Etiquetas (v0.35) ----------
+// Cada movimiento puede llevar varias etiquetas libres (p. ej. "viaje", "regalo"). Se escriben separadas por comas.
+
+const clavEtiqueta = (e) => String(e).trim().toLowerCase();
+
+/** "Viaje, regalo ,viaje" -> ["viaje", "regalo"]: sin vacías ni repetidas (aunque cambie la mayúscula), máx. 10. */
+export function parseEtiquetas(texto) {
+  const vistas = new Set();
+  const res = [];
+  for (const parte of String(texto || '').replace(/#/g, '').split(/[,;\n]/)) {
+    const e = parte.trim().replace(/\s+/g, ' ').slice(0, 30);
+    if (!e || vistas.has(clavEtiqueta(e))) continue;
+    vistas.add(clavEtiqueta(e));
+    res.push(e);
+    if (res.length >= 10) break;
+  }
+  return res;
+}
+
+export function tieneEtiqueta(m, etiqueta) {
+  const k = clavEtiqueta(etiqueta);
+  return (m.etiquetas || []).some((e) => clavEtiqueta(e) === k);
+}
+
+/** Todas las etiquetas usadas, sin repetir, de la más usada a la menos. */
+export function todasLasEtiquetas(movimientos) {
+  const cuenta = new Map();
+  for (const m of movimientos || []) {
+    for (const e of m.etiquetas || []) {
+      const k = clavEtiqueta(e);
+      const c = cuenta.get(k) || { nombre: e, n: 0 };
+      c.n++;
+      cuenta.set(k, c);
+    }
+  }
+  return [...cuenta.values()].sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, 'es')).map((c) => c.nombre);
+}
+
+/**
+ * Gastos e ingresos por etiqueta de los movimientos dados (ya pasados a la moneda principal con enMonedaBase).
+ * Un movimiento con dos etiquetas cuenta entero en cada una. De mayor gasto a menor.
+ */
+export function estadisticaEtiquetas(movs) {
+  const por = new Map();
+  for (const m of movs || []) {
+    for (const e of m.etiquetas || []) {
+      const k = clavEtiqueta(e);
+      const f = por.get(k) || { nombre: e, gastos: 0, ingresos: 0, n: 0 };
+      if (m.tipo === 'ingreso') f.ingresos += m.importe; else f.gastos += m.importe;
+      f.n++;
+      por.set(k, f);
+    }
+  }
+  return [...por.values()].sort((a, b) => b.gastos - a.gastos || b.ingresos - a.ingresos || a.nombre.localeCompare(b.nombre, 'es'));
 }

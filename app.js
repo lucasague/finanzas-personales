@@ -1,6 +1,6 @@
 import * as C from './calc.js';
 
-const BUILD = '30ebb935aa';
+const BUILD = '1d6074f7a2';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -471,6 +471,7 @@ function filtroBuscador() {
     categoria: $('#bus-categoria').value,
     tipo: $('#bus-tipo').value,
     texto: v('#bus-texto'),
+    etiqueta: $('#bus-etiqueta').value,
   };
 }
 
@@ -488,6 +489,11 @@ function opcionesBuscador() {
     return `<optgroup label="${titulo}">${filas.map(({ categoria: c, nivel }) => op(c.id, `${'   '.repeat(nivel - 1)}${c.nombre}`)).join('')}</optgroup>`;
   };
   $('#bus-categoria').innerHTML = op('', 'Todas') + grupo('gasto', 'De gasto') + grupo('ingreso', 'De ingreso');
+  const etqAntes = $('#bus-etiqueta').value;
+  const etqs = C.todasLasEtiquetas(datos.movimientos);
+  $('#bus-etiqueta').innerHTML = op('', 'Todas') + etqs.map((e) => op(e, e)).join('');
+  $('#bus-etiqueta').value = etqAntes;
+  if ($('#bus-etiqueta').value !== etqAntes) $('#bus-etiqueta').value = '';
   $('#bus-cuenta').value = cuentaAntes;
   if ($('#bus-cuenta').value !== cuentaAntes) $('#bus-cuenta').value = '';
   $('#bus-categoria').value = catAntes;
@@ -551,6 +557,7 @@ function htmlListaMovs(lista) {
     let detalle = m.nota ? ruta : (m.tipo === 'ingreso' ? 'Ingreso' : 'Gasto');
     detalle += ` · ${cuenta(m.cuenta).nombre}`;
     if (otraMoneda && m.importeBase && enPrincipal != null) detalle += ` · ${dinero(enPrincipal)}`;
+    if ((m.etiquetas || []).length) detalle += ` · ${m.etiquetas.map((e) => `#${e}`).join(' ')}`;
     html += `<li><button type="button" class="mov" data-accion="editar-mov" data-id="${esc(m.id)}">
       <span class="emoji" aria-hidden="true">${esc(c.id ? emojiDe(c) : c.emoji)}</span>
       <span class="texto">
@@ -662,6 +669,21 @@ function pintarHistorial() {
   // Los presupuestos son al mes: en el año, cada barra es relativa al mayor gasto.
   const filas = C.gastoPorCategoria(movs, periodo, datos.categorias, { conPresupuesto: false });
   if (filas.length) html += `<div class="tarjeta"><h2>¿En qué se fue ${rango ? 'en estos meses' : 'en el año'}?</h2>${pistaDesglose(filas)}${barrasCategorias(filas)}</div>`;
+
+  const etqStats = C.estadisticaEtiquetas(movs.filter((m) => enPeriodo.has(C.claveMes(m.fecha))));
+  if (etqStats.length) {
+    const maxE = Math.max(1, ...etqStats.map((f) => f.gastos));
+    html += `<div class="tarjeta"><h2>Por etiquetas</h2>
+      <p class="explica">Toca una etiqueta para ver sus movimientos. Si un movimiento lleva dos, cuenta entero en cada una.</p>`;
+    for (const f of etqStats) {
+      const pct = Math.round((f.gastos / maxE) * 100);
+      html += `<button type="button" class="cat-fila" data-accion="ver-etiqueta" data-etiqueta="${esc(f.nombre)}">
+        <div class="cat-linea"><span class="cat-nombre">#${esc(f.nombre)} · ${f.n}</span>
+        <span class="cat-importe">${esc(dinero(f.gastos))}${f.ingresos ? ` · +${esc(dinero(f.ingresos))}` : ''}</span></div>
+        <div class="barra-fondo"><div class="barra-relleno" style="width:${pct}%"></div></div></button>`;
+    }
+    html += `</div>`;
+  }
 
   const maximo = Math.max(1, ...r.meses.map((f) => Math.max(f.ingresos, f.gastos)));
   const pct = (v) => Math.round((v / maximo) * 100);
@@ -991,6 +1013,8 @@ function abrirMovimiento(id = null, tipoInicial = 'gasto', fechaInicial = null) 
   document.querySelector(`#form-mov input[name="tipo"][value="${tipo}"]`).checked = true;
   $('#mov-importe').value = m ? C.importeEditable(m.importe) : '';
   $('#mov-nota').value = m ? m.nota : '';
+  $('#mov-etiquetas').value = m ? (m.etiquetas || []).join(', ') : '';
+  $('#lista-etiquetas').innerHTML = C.todasLasEtiquetas(datos.movimientos).map((e) => `<option value="${esc(e)}">`).join('');
   // Si se está viendo otro mes, la fecha por defecto cae en ese mes (día 1), no en hoy.
   const hoy = C.hoyISO();
   $('#mov-fecha').value = m ? m.fecha : (fechaInicial || (C.claveMes(hoy) === mes ? hoy : `${mes}-01`));
@@ -1086,6 +1110,7 @@ function guardarMovimiento() {
   const campos = {
     tipo, importe, moneda, importeBase, monedaBase: importeBase ? cobro : null,
     categoria: cat, cuenta: cta, nota: $('#mov-nota').value.trim().slice(0, 200), fecha,
+    etiquetas: C.parseEtiquetas($('#mov-etiquetas').value),
   };
   let segunda = null;
   if (dividir) {
@@ -2823,6 +2848,15 @@ document.addEventListener('click', (e) => {
     case 'mover-ok': moverPorTexto(); break;
     case 'sel-abrir-mes': abrirSeleccion(); break;
     case 'bus-limpiar': limpiarBuscador(); break;
+    case 'ver-etiqueta': {
+      limpiarBuscador();
+      $('#bus-etiqueta').value = el.dataset.etiqueta;
+      $('#buscador').open = true;
+      vista = 'movimientos';
+      pintar();
+      window.scrollTo(0, 0);
+      break;
+    }
     case 'sel-abrir-cat': { const id = listaDeCat; $('#dlg-movs-cat').close(); abrirSeleccion(id); break; }
     case 'sel-todos': {
       const todos = selMarcados.size !== selIds.length;

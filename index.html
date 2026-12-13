@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0b1412" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Mis cuentas">
-  <meta name="version" content="30ebb935aa">
+  <meta name="version" content="1d6074f7a2">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -54,6 +54,7 @@
             <option value="ingreso">Ingresos</option>
             <option value="trans">Pasos entre cuentas</option>
           </select></label>
+          <label class="campo"><span>Etiqueta</span><select id="bus-etiqueta"></select></label>
           <label class="campo"><span>Palabras de la nota</span><input id="bus-texto" maxlength="80" placeholder="Ej. farmacia"></label>
           <div class="bus-pie">
             <p id="bus-cuantos" class="bus-cuantos" aria-live="polite"></p>
@@ -139,6 +140,11 @@
       <label class="campo">
         <span>Nota</span>
         <input id="mov-nota" name="nota" maxlength="200" autocomplete="off" placeholder="Opcional">
+      </label>
+      <label class="campo">
+        <span>Etiquetas (separadas por comas)</span>
+        <input id="mov-etiquetas" name="etiquetas" maxlength="120" autocomplete="off" list="lista-etiquetas" placeholder="Ej. viaje, regalo">
+        <datalist id="lista-etiquetas"></datalist>
       </label>
       <label class="campo">
         <span>Fecha</span>
