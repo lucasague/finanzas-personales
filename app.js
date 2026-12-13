@@ -1,6 +1,6 @@
 import * as C from './calc.js';
 
-const BUILD = '1d6074f7a2';
+const BUILD = 'c7ab0571a8';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -1015,6 +1015,7 @@ function abrirMovimiento(id = null, tipoInicial = 'gasto', fechaInicial = null) 
   $('#mov-nota').value = m ? m.nota : '';
   $('#mov-etiquetas').value = m ? (m.etiquetas || []).join(', ') : '';
   $('#lista-etiquetas').innerHTML = C.todasLasEtiquetas(datos.movimientos).map((e) => `<option value="${esc(e)}">`).join('');
+  pintarParecidos();
   // Si se está viendo otro mes, la fecha por defecto cae en ese mes (día 1), no en hoy.
   const hoy = C.hoyISO();
   $('#mov-fecha').value = m ? m.fecha : (fechaInicial || (C.claveMes(hoy) === mes ? hoy : `${mes}-01`));
@@ -1025,6 +1026,49 @@ function abrirMovimiento(id = null, tipoInicial = 'gasto', fechaInicial = null) 
   actualizarBase();
   $('#dlg-mov').showModal();
   if (!m) setTimeout(() => $('#mov-importe').focus(), 50);
+}
+
+/**
+ * Mientras se escribe la nota o las etiquetas de un movimiento, enseña debajo los ya apuntados que dicen lo mismo
+ * (los más recientes primero), para ver si ya existe uno igual. La última etiqueta se compara como principio de
+ * palabra: al escribir «vi» sale lo de «viaje».
+ */
+function pintarParecidos() {
+  const caja = $('#mov-parecidos');
+  const nota = $('#mov-nota').value.trim();
+  const trozos = $('#mov-etiquetas').value.replace(/#/g, '').split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
+  if (!nota && !trozos.length) { caja.hidden = true; caja.innerHTML = ''; return; }
+  const norm = (x) => C.nombreComparable(x);
+  const cuadra = (m) => {
+    if (m.id === editandoMov) return false;
+    if (nota && !C.textoDiceFrase(m.nota || '', nota)) return false;
+    return trozos.every((t) => (m.etiquetas || []).some((e) => norm(e).startsWith(norm(t))));
+  };
+  const todos = datos.movimientos.filter(cuadra)
+    .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || ((b.creado || 0) - (a.creado || 0)));
+  if (!todos.length) {
+    caja.innerHTML = '<p class="explica">Ninguno apuntado dice esto todavía.</p>';
+    caja.hidden = false;
+    return;
+  }
+  const filas = todos.slice(0, 6).map((m) => {
+    const c = categoria(m.categoria);
+    const moneda = m.moneda || datos.moneda;
+    const signo = m.tipo === 'ingreso' ? '+' : '−';
+    const ruta = c.id ? rutaDe(c.id) : c.nombre;
+    const etq = (m.etiquetas || []).length ? ` · ${m.etiquetas.map((e) => `#${e}`).join(' ')}` : '';
+    return `<li class="mov fila-parecida">
+      <span class="emoji" aria-hidden="true">${esc(c.id ? emojiDe(c) : c.emoji)}</span>
+      <span class="texto">
+        <span class="titulo">${esc(m.nota || ruta)}</span>
+        <span class="detalle">${esc(`${C.fechaDMA(m.fecha)} · ${ruta}${etq}`)}</span>
+      </span>
+      <span class="importe ${m.tipo}">${signo}${esc(C.formatoMoneda(m.importe, moneda))}</span>
+    </li>`;
+  }).join('');
+  const mas = todos.length > 6 ? `<p class="explica">y ${todos.length - 6} más (míralos en Movimientos con el buscador)</p>` : '';
+  caja.innerHTML = `<p class="etiqueta-moneda">Ya apuntados con esto (${todos.length})</p><ul class="lista">${filas}</ul>${mas}`;
+  caja.hidden = false;
 }
 
 /** "Dividir en dos categorías": una segunda parte con su importe y su categoría; al guardar salen dos movimientos. */
@@ -3028,6 +3072,8 @@ for (const r of document.querySelectorAll('#form-mov input[name="tipo"]')) {
 $('#mov-moneda').addEventListener('change', () => { baseTocada = false; actualizarBase(); });
 $('#mov-base-moneda').addEventListener('change', () => { baseTocada = false; $('#mov-importe-base').value = ''; actualizarBase(); });
 $('#mov-importe').addEventListener('input', () => { actualizarBase(); actualizarDivision(); });
+$('#mov-nota').addEventListener('input', pintarParecidos);
+$('#mov-etiquetas').addEventListener('input', pintarParecidos);
 $('#mov-importe2').addEventListener('input', actualizarDivision);
 $('#mov-fecha').addEventListener('change', actualizarBase);
 $('#mov-importe-base').addEventListener('input', () => { baseTocada = $('#mov-importe-base').value.trim() !== ''; actualizarBase(); });

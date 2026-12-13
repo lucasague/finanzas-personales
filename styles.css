@@ -517,3 +517,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 @media (min-width: 560px) { .fichas { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 button.cat-fila { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+
+/* Parecidos ya apuntados, debajo de la nota y las etiquetas del formulario de movimiento */
+.parecidos { margin: .4rem 0 .8rem; padding: .5rem .6rem; border-radius: 12px; background: var(--fondo-suave, rgba(127,127,127,.1)); }
+.parecidos .lista { max-height: 14rem; overflow-y: auto; }
+.parecidos .fila-parecida { cursor: default; padding: .35rem 0; }
+.parecidos .explica { margin: .2rem 0 0; }
