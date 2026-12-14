@@ -1,6 +1,7 @@
 import * as C from './calc.js';
+import * as S from './sincro.js';
 
-const BUILD = 'c7ab0571a8';
+const BUILD = '3ecd606e78';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -62,6 +63,7 @@ function conIconos(d) {
 function guardar() {
   try {
     localStorage.setItem(CLAVE_DATOS, JSON.stringify(datos));
+    programarSincro();
     return true;
   } catch (e) {
     aviso('No he podido guardar en este móvil. Revisa que no estés en modo privado.');
@@ -886,6 +888,7 @@ function pintarAjustes() {
       ${listaCuentas}
       <button type="button" class="boton-linea" data-accion="nueva-cuenta">+ Añadir cuenta</button>
     </div>
+    ${tarjetaSincro()}
     <div class="tarjeta">
       <h2>Copia de seguridad</h2>
       <p class="explica">Tus datos solo están en este móvil. Guarda una copia de vez en cuando (por ejemplo, mándatela por correo) para no perderlos si cambias de teléfono. La copia lleva también tus deudas, el calendario y la lista de compra.</p>
@@ -2686,6 +2689,142 @@ async function limpiarCompra() {
   pintarCompra();
 }
 
+// ---------- Sincronizar entre aparatos (casero) ----------
+// Una copia cifrada en un repo privado de GitHub; el «código» (llave de GitHub + clave de cifrado) se pega en cada aparato.
+const CLAVE_SINCRO = 'finanzas.sincro.v1';
+let sincronizando = false;
+let temporizadorSincro = null;
+
+function leerSincro() {
+  try { return JSON.parse(localStorage.getItem(CLAVE_SINCRO) || 'null'); } catch (e) { return null; }
+}
+function guardarSincro(e) {
+  try { if (e) localStorage.setItem(CLAVE_SINCRO, JSON.stringify(e)); else localStorage.removeItem(CLAVE_SINCRO); } catch (x) { /* nada */ }
+}
+
+// Pasados unos segundos sin tocar nada, sube lo nuevo.
+function programarSincro() {
+  if (!leerSincro()) return;
+  clearTimeout(temporizadorSincro);
+  temporizadorSincro = setTimeout(() => sincronizar(false), 4000);
+}
+
+// «Vacío» = recién instalada: sin movimientos, deudas ni nada que se perdiera al traer lo del otro aparato.
+const datosVacios = () => !datos.movimientos.length && !datos.transferencias.length && !datos.deudas.length
+  && !datos.eventos.length && !datos.compra.length && !datos.catalogo.length;
+
+async function sincronizar(manual) {
+  const est = leerSincro();
+  if (!est) return;
+  if (sincronizando) { if (!manual) programarSincro(); return; }
+  const cod = S.leerCodigo(est.codigo);
+  if (!cod) { if (manual) aviso('El código de sincronización no es válido'); return; }
+  sincronizando = true;
+  try {
+    const remoto = await S.bajar(cod.token);
+    const texto = JSON.stringify(datos);
+    const hLocal = await S.huella(texto);
+    const decision = S.decidir({
+      hayRemoto: !remoto.vacio,
+      remotoCambio: !remoto.vacio && remoto.sha !== est.sha,
+      localCambio: hLocal !== est.huella,
+      localVacio: datosVacios(),
+    });
+    let traer = decision === 'traer';
+    let subir = decision === 'subir';
+    if (decision === 'preguntar') {
+      const usarOtro = await confirmar({
+        titulo: 'Este aparato y el otro han cambiado',
+        texto: 'Los dos tienen cosas distintas. ¿Quieres quedarte con lo del otro aparato? Lo de este se sustituiría (se guarda una copia por si acaso).',
+        si: 'Usar lo del otro', peligro: false,
+      });
+      if (usarOtro) traer = true;
+      else {
+        const usarEste = await confirmar({
+          titulo: '¿Entonces quedarte con lo de este aparato?',
+          texto: 'Lo que hay subido del otro aparato se sustituiría por lo de este.',
+          si: 'Usar lo de este', peligro: false,
+        });
+        if (usarEste) subir = true;
+        else { if (manual) aviso('No he cambiado nada'); return; }
+      }
+    }
+    if (traer) {
+      const plano = await S.descifrar(remoto.archivo, cod.clave);
+      const r = plano && (() => { try { return C.validarCopia(JSON.parse(plano)); } catch (e) { return null; } })();
+      if (!r || !r.ok) { aviso('No he podido leer lo subido: la clave no coincide'); return; }
+      try { localStorage.setItem(CLAVE_DATOS + '-rescate', texto); } catch (e) { /* sin sitio */ }
+      datos = conIconos(r.datos);
+      año = añoDeHoy();
+      guardar();
+      guardarSincro({ ...est, sha: remoto.sha, huella: await S.huella(JSON.stringify(datos)), ultimo: new Date().toISOString() });
+      pintar();
+      if (manual) aviso('Traído lo del otro aparato');
+      return;
+    }
+    if (subir) {
+      const archivo = await S.cifrar(texto, cod.clave);
+      let sha;
+      try { sha = await S.subir(cod.token, archivo, remoto.vacio ? null : remoto.sha); } catch (e) {
+        if (e.message === 'CONFLICTO') { if (manual) aviso('El otro aparato acaba de subir cambios; vuelve a pulsar Sincronizar'); return; }
+        throw e;
+      }
+      guardarSincro({ ...est, sha, huella: hLocal, ultimo: new Date().toISOString() });
+      if (manual) aviso('Subido, el otro aparato ya lo puede traer');
+      if (vista === 'ajustes') pintar();
+      return;
+    }
+    guardarSincro({ ...est, sha: remoto.vacio ? null : remoto.sha, huella: hLocal, ultimo: new Date().toISOString() });
+    if (manual) aviso('Ya está todo al día');
+    if (vista === 'ajustes') pintar();
+  } catch (e) {
+    if (manual) aviso(e.message || 'No he podido sincronizar');
+  } finally {
+    sincronizando = false;
+  }
+}
+
+async function activarSincro(texto) {
+  const cod = S.leerCodigo(texto);
+  if (!cod) { aviso('Ese código no es válido. Pégalo entero, como te lo mandaron'); return; }
+  try {
+    const remoto = await S.bajar(cod.token);
+    if (!remoto.vacio && (await S.descifrar(remoto.archivo, cod.clave)) === null) { aviso('La clave del código no coincide con la de lo subido'); return; }
+  } catch (e) { aviso(e.message || 'No he podido comprobar el código'); return; }
+  guardarSincro({ codigo: String(texto).trim().replace(/\s+/g, ''), sha: null, huella: null, ultimo: null });
+  aviso('Sincronización activada');
+  await sincronizar(true);
+  pintar();
+}
+
+async function quitarSincro() {
+  const ok = await confirmar({ titulo: '¿Dejar de sincronizar este aparato?', texto: 'Tus datos se quedan aquí tal cual. Lo ya subido no se borra.', si: 'Dejar de sincronizar' });
+  if (!ok) return;
+  guardarSincro(null);
+  pintar();
+}
+
+function tarjetaSincro() {
+  const est = leerSincro();
+  if (!est) {
+    return `<div class="tarjeta">
+      <h2>Sincronizar con otro aparato</h2>
+      <p class="explica">Para ver lo mismo en el móvil y en la computadora. Lo que se sube va cifrado: solo se puede leer con tu código. Pega aquí el código que te mandó Luca (una sola vez en cada aparato).</p>
+      <label class="campo"><span>Código de sincronización</span><input id="sincro-codigo" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="FIN1-…"></label>
+      <button type="button" class="boton" data-accion="sincro-activar">Activar</button>
+    </div>`;
+  }
+  const cuando = est.ultimo ? new Date(est.ultimo).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'todavía no';
+  return `<div class="tarjeta">
+      <h2>Sincronizar con otro aparato</h2>
+      <p class="explica">Activada en este aparato. Se sube sola unos segundos después de cada cambio y se mira al abrir la app. Última vez: ${esc(cuando)}.</p>
+      <div class="botones-col">
+        <button type="button" class="boton" data-accion="sincro-ahora">Sincronizar ahora</button>
+        <button type="button" class="boton-linea" data-accion="sincro-quitar">Dejar de sincronizar este aparato</button>
+      </div>
+    </div>`;
+}
+
 // ---------- Copia de seguridad ----------
 
 async function exportar() {
@@ -2954,6 +3093,9 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'periodo-año': rango = null; pintar(); break;
+    case 'sincro-activar': activarSincro($('#sincro-codigo').value); break;
+    case 'sincro-ahora': sincronizar(true).then(() => { if (vista === 'ajustes') pintar(); }); break;
+    case 'sincro-quitar': quitarSincro(); break;
     case 'exportar': exportar(); break;
     case 'importar': $('#archivo-importar').value = ''; $('#archivo-importar').click(); break;
     case 'wallet': $('#archivo-wallet').value = ''; $('#archivo-wallet').click(); break;
@@ -3154,3 +3296,6 @@ if ('serviceWorker' in navigator) {
 try { navigator.storage?.persist?.().catch(() => {}); } catch (e) { /* nada */ }
 
 pintar();
+// Al abrir y al volver a la app, mira si el otro aparato subió algo.
+sincronizar(false);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sincronizar(false); });
