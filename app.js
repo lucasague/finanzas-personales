@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '3ecd606e78';
+const BUILD = 'd7dc32d862';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2710,8 +2710,14 @@ function programarSincro() {
 }
 
 // «Vacío» = recién instalada: sin movimientos, deudas ni nada que se perdiera al traer lo del otro aparato.
-const datosVacios = () => !datos.movimientos.length && !datos.transferencias.length && !datos.deudas.length
-  && !datos.eventos.length && !datos.compra.length && !datos.catalogo.length;
+// También cuenta como "algo hecho" haber cambiado categorías, cuentas o ajustes respecto a los de fábrica: si no, esos cambios no se subirían.
+const datosVacios = () => {
+  const ini = C.datosIniciales();
+  const igual = (k) => JSON.stringify(datos[k]) === JSON.stringify(ini[k]);
+  return !datos.movimientos.length && !datos.transferencias.length && !datos.deudas.length
+    && !datos.eventos.length && !datos.compra.length && !datos.catalogo.length
+    && igual('categorias') && igual('cuentas') && igual('moneda') && igual('inicioAño');
+};
 
 async function sincronizar(manual) {
   const est = leerSincro();
