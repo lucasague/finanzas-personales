@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'd7dc32d862';
+const BUILD = '57e8f46a6d';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -1017,6 +1017,12 @@ function abrirMovimiento(id = null, tipoInicial = 'gasto', fechaInicial = null) 
   $('#mov-importe').value = m ? C.importeEditable(m.importe) : '';
   $('#mov-nota').value = m ? m.nota : '';
   $('#mov-etiquetas').value = m ? (m.etiquetas || []).join(', ') : '';
+  { // notas ya escritas, sin repetir y las más recientes primero, para completar al escribir
+    const vistas = new Set();
+    const notas = [...datos.movimientos].sort((x, y) => (y.fecha || '').localeCompare(x.fecha || '') || ((y.creado || 0) - (x.creado || 0)))
+      .map((m) => (m.nota || '').trim()).filter((n) => { const k = n.toLowerCase(); if (!n || vistas.has(k)) return false; vistas.add(k); return true; }).slice(0, 300);
+    $('#lista-notas').innerHTML = notas.map((n) => `<option value="${esc(n)}">`).join('');
+  }
   $('#lista-etiquetas').innerHTML = C.todasLasEtiquetas(datos.movimientos).map((e) => `<option value="${esc(e)}">`).join('');
   pintarParecidos();
   // Si se está viendo otro mes, la fecha por defecto cae en ese mes (día 1), no en hoy.

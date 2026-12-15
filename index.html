@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0b1412" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Mis cuentas">
-  <meta name="version" content="d7dc32d862">
+  <meta name="version" content="57e8f46a6d">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -139,7 +139,8 @@
       </div>
       <label class="campo">
         <span>Nota</span>
-        <input id="mov-nota" name="nota" maxlength="200" autocomplete="off" placeholder="Opcional">
+        <input id="mov-nota" name="nota" maxlength="200" autocomplete="off" list="lista-notas" placeholder="Opcional">
+        <datalist id="lista-notas"></datalist>
       </label>
       <label class="campo">
         <span>Etiquetas (separadas por comas)</span>
