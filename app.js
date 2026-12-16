@@ -1,11 +1,12 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '57e8f46a6d';
+const BUILD = '6e4356a954';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
 let datos = cargar();
+C.ponerCambiosFijos(datos.cambiosFijos);
 // Pide al navegador que no borre los datos de la app si falta espacio o hace limpieza.
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* sin soporte */ }
 let mes = C.claveMes(C.hoyISO());
@@ -847,6 +848,15 @@ function pintarAjustes() {
       </div>
     </div>
     <div class="tarjeta">
+      <h2>Tipo de cambio fijo</h2>
+      <p class="explica">Para cuando no has apuntado ningún gasto ni paso entre cuentas que muestre el cambio. Escribe cuánto vale una de cada moneda en ${esc(nombreCorto[datos.moneda] || datos.moneda)}. Si luego apuntas algo que dé el cambio real, manda lo apuntado.</p>
+      ${Object.keys(C.MONEDAS).filter((m) => m !== datos.moneda).map((m) => `
+      <div class="ajuste">
+        <label for="cambio-${m}">1 ${esc((nombreCorto[m] || m).toLowerCase())} =</label>
+        <input id="cambio-${m}" class="cambio-fijo" data-moneda="${m}" type="text" inputmode="decimal" placeholder="sin poner" value="${datos.cambiosFijos?.[`${m}>${datos.moneda}`] ?? ''}">
+      </div>`).join('')}
+    </div>
+    <div class="tarjeta">
       <h2>Año</h2>
       <p class="explica">El historial suma los meses por años que empiezan en este mes (con septiembre, de septiembre a agosto).</p>
       <div class="ajuste">
@@ -915,6 +925,17 @@ function pintarAjustes() {
     aviso(`Totales en ${nombreCorto[datos.moneda] || datos.moneda}`);
     pintar();
   });
+  document.querySelectorAll('.cambio-fijo').forEach((inp) => inp.addEventListener('change', () => {
+    const v = parseFloat(inp.value.trim().replace(',', '.'));
+    const clave = `${inp.dataset.moneda}>${datos.moneda}`;
+    const nuevo = { ...(datos.cambiosFijos || {}) };
+    if (v > 0 && Number.isFinite(v)) nuevo[clave] = v; else delete nuevo[clave];
+    datos.cambiosFijos = nuevo;
+    C.ponerCambiosFijos(nuevo);
+    guardar();
+    aviso(v > 0 ? 'Cambio guardado' : 'Cambio quitado');
+    pintar();
+  }));
   $('#inicio-anio').addEventListener('change', (e) => {
     datos.inicioAño = Number(e.target.value);
     guardar();
@@ -2722,7 +2743,7 @@ const datosVacios = () => {
   const igual = (k) => JSON.stringify(datos[k]) === JSON.stringify(ini[k]);
   return !datos.movimientos.length && !datos.transferencias.length && !datos.deudas.length
     && !datos.eventos.length && !datos.compra.length && !datos.catalogo.length
-    && igual('categorias') && igual('cuentas') && igual('moneda') && igual('inicioAño');
+    && igual('categorias') && igual('cuentas') && igual('moneda') && igual('inicioAño') && igual('cambiosFijos');
 };
 
 async function sincronizar(manual) {
@@ -2767,6 +2788,7 @@ async function sincronizar(manual) {
       if (!r || !r.ok) { aviso('No he podido leer lo subido: la clave no coincide'); return; }
       try { localStorage.setItem(CLAVE_DATOS + '-rescate', texto); } catch (e) { /* sin sitio */ }
       datos = conIconos(r.datos);
+      C.ponerCambiosFijos(datos.cambiosFijos);
       año = añoDeHoy();
       guardar();
       guardarSincro({ ...est, sha: remoto.sha, huella: await S.huella(JSON.stringify(datos)), ultimo: new Date().toISOString() });
@@ -2891,6 +2913,7 @@ async function importar(archivo) {
   });
   if (!ok) return;
   datos = conIconos(r.datos);
+  C.ponerCambiosFijos(datos.cambiosFijos);
   año = añoDeHoy();
   guardar();
   aviso(r.descartados ? `Copia recuperada (${r.descartados} movimientos no se pudieron leer)` : 'Copia recuperada');
@@ -2964,9 +2987,10 @@ async function borrarTodo() {
     si: 'Borrar todo',
   });
   if (!ok) return;
-  const { moneda, inicioAño, eventos, compra, catalogo } = datos;
+  const { moneda, inicioAño, eventos, compra, catalogo, cambiosFijos } = datos;
   datos = C.datosIniciales();
-  Object.assign(datos, { moneda, inicioAño, eventos, compra, catalogo }); // el calendario y la lista de compra se quedan
+  Object.assign(datos, { moneda, inicioAño, eventos, compra, catalogo, cambiosFijos }); // el calendario y la lista de compra se quedan
+  C.ponerCambiosFijos(datos.cambiosFijos);
   guardar();
   aviso('Todo borrado');
   pintar();
