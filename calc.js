@@ -51,7 +51,7 @@ export function datosIniciales() {
     sinColocar: [], // categorías con movimientos que no estaban en la lista al organizarlas: le faltan sitio
     esperados: [], // ingreso esperado al mes (ver "Ingreso esperado")
     esperadosMes: [], // lo esperado de un mes concreto, cuando no es lo habitual
-    cambiosFijos: {}, // tipo de cambio escrito a mano, "CRC>MXN": 0.035; solo se usa si no hay uno sacado de lo apuntado
+    cambiosFijos: {}, // tipo de cambio escrito a mano por mes, "CRC>MXN": { "2026-12": 0.035 }; solo se usa si no hay uno sacado de lo apuntado
     iconosAuto: true, // ya se pusieron los iconos por el nombre (ver ponerIconos)
     eventos: [], // calendario: cumpleaños, eventos y fechas importantes
     compra: [], // lista de compra
@@ -850,20 +850,34 @@ function tasaDirecta(tasas, de, a, mes) {
 }
 
 // Tipos de cambio escritos a mano (Ajustes): sirven de último recurso cuando nada de lo apuntado da el cambio.
+// Van por mes: "CRC>MXN": { "2026-12": 0.035 } vale desde ese mes en adelante, hasta el siguiente que se ponga,
+// así cambiarlo hoy no toca los meses anteriores. Antes de la primera entrada vale la primera.
 let CAMBIOS_FIJOS = {};
-export function ponerCambiosFijos(c) {
-  CAMBIOS_FIJOS = {};
+export function cambiosFijosValidos(c) {
+  const res = {};
   for (const [k, v] of Object.entries(c || {})) {
     const [de, a] = k.split('>');
-    if (MONEDAS[de] && MONEDAS[a] && de !== a && typeof v === 'number' && v > 0 && Number.isFinite(v)) CAMBIOS_FIJOS[k] = v;
+    if (!MONEDAS[de] || !MONEDAS[a] || de === a) continue;
+    // Antes de la v0.39 era un solo número: valía para siempre.
+    const porMes = typeof v === 'number' ? { '1900-01': v } : v;
+    if (!porMes || typeof porMes !== 'object') continue;
+    for (const [mes, x] of Object.entries(porMes)) {
+      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) && typeof x === 'number' && x > 0 && Number.isFinite(x)) {
+        (res[k] ||= {})[mes] = x;
+      }
+    }
   }
+  return res;
 }
-export function cambiosFijosValidos(c) {
-  const antes = CAMBIOS_FIJOS;
-  ponerCambiosFijos(c);
-  const r = CAMBIOS_FIJOS;
-  CAMBIOS_FIJOS = antes;
-  return { ...r };
+export function ponerCambiosFijos(c) { CAMBIOS_FIJOS = cambiosFijosValidos(c); }
+
+function cambioFijo(de, a, mes) {
+  const porMes = CAMBIOS_FIJOS[`${de}>${a}`];
+  if (!porMes) return null;
+  const meses = Object.keys(porMes).sort();
+  let elegido = meses[0];
+  for (const k of meses) if (k <= mes) elegido = k;
+  return porMes[elegido];
 }
 
 /** Cuántas unidades de `a` vale una de `de` en ese mes (el mes con dato más cercano). null si no se sabe. */
@@ -873,9 +887,10 @@ export function tasa(tasas, de, a, mes) {
   if (directa != null) return directa;
   const inversa = tasaDirecta(tasas, a, de, mes);
   if (inversa != null) return 1 / inversa;
-  if (CAMBIOS_FIJOS[`${de}>${a}`]) return CAMBIOS_FIJOS[`${de}>${a}`];
-  if (CAMBIOS_FIJOS[`${a}>${de}`]) return 1 / CAMBIOS_FIJOS[`${a}>${de}`];
-  return null;
+  const fija = cambioFijo(de, a, mes);
+  if (fija != null) return fija;
+  const fijaInv = cambioFijo(a, de, mes);
+  return fijaInv != null ? 1 / fijaInv : null;
 }
 
 /** Importe del movimiento en la moneda `base`, en céntimos. null si falta el tipo de cambio. */

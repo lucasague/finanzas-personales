@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '6e4356a954';
+const BUILD = '6b35c5e250';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -849,12 +849,21 @@ function pintarAjustes() {
     </div>
     <div class="tarjeta">
       <h2>Tipo de cambio fijo</h2>
-      <p class="explica">Para cuando no has apuntado ningún gasto ni paso entre cuentas que muestre el cambio. Escribe cuánto vale una de cada moneda en ${esc(nombreCorto[datos.moneda] || datos.moneda)}. Si luego apuntas algo que dé el cambio real, manda lo apuntado.</p>
-      ${Object.keys(C.MONEDAS).filter((m) => m !== datos.moneda).map((m) => `
+      <p class="explica">Para cuando no has apuntado ningún gasto ni paso entre cuentas que muestre el cambio. Cada cambio vale desde el mes que le pones hasta el siguiente que añadas, así que poner uno nuevo no toca los meses anteriores. Si hay un cambio sacado de lo apuntado, manda ese.</p>
+      ${Object.keys(C.MONEDAS).filter((m) => m !== datos.moneda).map((m) => {
+        const porMes = datos.cambiosFijos?.[`${m}>${datos.moneda}`] || {};
+        const filas = Object.keys(porMes).sort().reverse().map((k) => `
+        <div class="ajuste"><span>${k === '1900-01' ? 'Desde siempre' : `Desde ${esc(C.nombreMes(k))}`}: ${esc(String(porMes[k]))}</span>
+          <button type="button" class="boton" data-accion="quitar-cambio" data-moneda="${m}" data-mes="${k}">Quitar</button></div>`).join('');
+        return `
+      <h3>1 ${esc(nombreCorto[m] || m)} en ${esc(nombreCorto[datos.moneda] || datos.moneda)}</h3>
+      ${filas}
       <div class="ajuste">
-        <label for="cambio-${m}">1 ${esc((nombreCorto[m] || m).toLowerCase())} =</label>
-        <input id="cambio-${m}" class="cambio-fijo" data-moneda="${m}" type="text" inputmode="decimal" placeholder="sin poner" value="${datos.cambiosFijos?.[`${m}>${datos.moneda}`] ?? ''}">
-      </div>`).join('')}
+        <input class="cambio-mes" data-moneda="${m}" type="month" value="${C.claveMes(C.hoyISO())}" aria-label="Desde el mes">
+        <input class="cambio-valor" data-moneda="${m}" type="text" inputmode="decimal" placeholder="cuánto vale" aria-label="Cuánto vale">
+        <button type="button" class="boton" data-accion="poner-cambio" data-moneda="${m}">Poner</button>
+      </div>`;
+      }).join('')}
     </div>
     <div class="tarjeta">
       <h2>Año</h2>
@@ -925,16 +934,30 @@ function pintarAjustes() {
     aviso(`Totales en ${nombreCorto[datos.moneda] || datos.moneda}`);
     pintar();
   });
-  document.querySelectorAll('.cambio-fijo').forEach((inp) => inp.addEventListener('change', () => {
-    const v = parseFloat(inp.value.trim().replace(',', '.'));
-    const clave = `${inp.dataset.moneda}>${datos.moneda}`;
-    const nuevo = { ...(datos.cambiosFijos || {}) };
-    if (v > 0 && Number.isFinite(v)) nuevo[clave] = v; else delete nuevo[clave];
+  const guardarCambios = (nuevo, msg) => {
     datos.cambiosFijos = nuevo;
     C.ponerCambiosFijos(nuevo);
     guardar();
-    aviso(v > 0 ? 'Cambio guardado' : 'Cambio quitado');
+    aviso(msg);
     pintar();
+  };
+  document.querySelectorAll('[data-accion="poner-cambio"]').forEach((b) => b.addEventListener('click', () => {
+    const m = b.dataset.moneda;
+    const mes = document.querySelector(`.cambio-mes[data-moneda="${m}"]`).value;
+    const v = parseFloat(document.querySelector(`.cambio-valor[data-moneda="${m}"]`).value.trim().replace(',', '.'));
+    if (!/^\d{4}-\d{2}$/.test(mes) || !(v > 0) || !Number.isFinite(v)) { aviso('Pon el mes y cuánto vale'); return; }
+    const clave = `${m}>${datos.moneda}`;
+    const nuevo = { ...(datos.cambiosFijos || {}) };
+    nuevo[clave] = { ...(nuevo[clave] || {}), [mes]: v };
+    guardarCambios(nuevo, 'Cambio guardado');
+  }));
+  document.querySelectorAll('[data-accion="quitar-cambio"]').forEach((b) => b.addEventListener('click', () => {
+    const clave = `${b.dataset.moneda}>${datos.moneda}`;
+    const nuevo = { ...(datos.cambiosFijos || {}) };
+    const porMes = { ...(nuevo[clave] || {}) };
+    delete porMes[b.dataset.mes];
+    if (Object.keys(porMes).length) nuevo[clave] = porMes; else delete nuevo[clave];
+    guardarCambios(nuevo, 'Cambio quitado');
   }));
   $('#inicio-anio').addEventListener('change', (e) => {
     datos.inicioAño = Number(e.target.value);
