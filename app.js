@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '6b35c5e250';
+const BUILD = '041e4c20ba';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -1150,6 +1150,7 @@ const monedaMov = () => document.querySelector('#mov-moneda input:checked')?.val
 const monedaCobro = () => $('#mov-base-moneda').value || '';
 
 function actualizarBase() {
+  $('#mov-codigo-moneda').textContent = monedaMov();
   const moneda = monedaMov();
   // Se puede apuntar lo que costó en cualquier moneda distinta a la del ticket, no solo en la principal.
   const opciones = Object.keys(C.MONEDAS).filter((c) => c !== moneda);

@@ -301,6 +301,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
   font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; padding: 4px 0;
 }
 
+.codigo-moneda { font-size: 1.1rem; font-weight: 700; color: var(--acento); letter-spacing: .03em; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .chip {
   min-height: 44px; padding: 0 12px; border-radius: 99px;
