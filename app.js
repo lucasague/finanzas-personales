@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '041e4c20ba';
+const BUILD = 'f50f52e975';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -23,7 +23,6 @@ let volverADeuda = false; // al cerrar la hoja de un abono, se vuelve a la ficha
 let editandoEsperado = null; // grupo del ingreso esperado en edición, o null si es nuevo
 let ultimaCategoria = { gasto: null, ingreso: null };
 let ultimaMoneda = null;
-let ultimaMonedaBase = null; // la moneda en que se cobró la última vez (p. ej. la de la tarjeta)
 let monedaBasePedida; // al abrir: la moneda de cobro guardada en el movimiento que se edita (undefined = elegir sola)
 let ultimaCuenta = null;
 let catAbiertas = new Set(); // en Ajustes, las categorías con las subcategorías a la vista
@@ -1155,8 +1154,7 @@ function actualizarBase() {
   // Se puede apuntar lo que costó en cualquier moneda distinta a la del ticket, no solo en la principal.
   const opciones = Object.keys(C.MONEDAS).filter((c) => c !== moneda);
   const sel = $('#mov-base-moneda');
-  const porDefecto = () => (ultimaMonedaBase && opciones.includes(ultimaMonedaBase) ? ultimaMonedaBase
-    : (moneda !== datos.moneda ? datos.moneda : ''));
+  const porDefecto = () => ''; // Juan (17/12/2026): siempre empieza en «Ninguna»
   let elegida;
   if (monedaBasePedida !== undefined) elegida = monedaBasePedida; // al editar: la que ya tenía
   else if (sel.options.length && (sel.value === '' || opciones.includes(sel.value))) elegida = sel.value; // se conserva la elección
@@ -1193,7 +1191,6 @@ function guardarMovimiento() {
   const cobro = monedaCobro();
   if (cobro && cobro !== moneda) {
     importeBase = C.parseImporte($('#mov-importe-base').value);
-    if (importeBase) ultimaMonedaBase = cobro;
   }
   const tipo = tipoMov();
   const cat = catSeleccionada();
