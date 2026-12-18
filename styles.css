@@ -525,3 +525,19 @@ button.cat-fila { display: block; width: 100%; background: none; border: 0; padd
 .parecidos .lista { max-height: 14rem; overflow-y: auto; }
 .parecidos .fila-parecida { cursor: default; padding: .35rem 0; }
 .parecidos .explica { margin: .2rem 0 0; }
+
+/* v0.40: presupuesto mes a mes y Proyección */
+.pres-meses { margin: -4px 0 12px; }
+.pres-meses > summary { list-style: none; cursor: pointer; color: var(--acento); font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; }
+.pres-meses > summary::-webkit-details-marker { display: none; }
+.pres-meses > summary .desplegar { margin-left: auto; }
+.rejilla-cab { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 4px 0 8px; }
+.rejilla-año { font-weight: 600; text-align: center; flex: 1; }
+.rejilla-pegar textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--borde); background: var(--superficie-2); font: inherit; margin-bottom: 6px; }
+.rejilla-pegar[hidden], .rejilla-error[hidden] { display: none; }
+.cat-edit .detalle.gasto { color: var(--gasto); }
+.tabla-proy td.cierre { font-weight: 700; }
+.tabla-proy tr.neg td { background: color-mix(in srgb, var(--gasto) 12%, transparent); }
+.tabla-proy tr.neg td.cierre { color: var(--gasto); }
+.aviso-negativo { border-left: 4px solid var(--gasto); }
+.aviso-negativo h2 { color: var(--gasto); }

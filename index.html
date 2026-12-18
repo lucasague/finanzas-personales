@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#0b1412" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Mis cuentas">
-  <meta name="version" content="f50f52e975">
+  <meta name="version" content="273d328e98">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
@@ -74,8 +74,9 @@
       <div id="compra-lista"></div>
       <div id="compra-guardados"></div>
     </section>
+    <section id="vista-proyeccion" class="vista" aria-label="Proyección de los próximos meses" hidden></section>
     <section id="vista-ajustes" class="vista" aria-label="Ajustes" hidden></section>
-    <p class="pie">Borrador v0.34 — tus datos se quedan en este móvil</p>
+    <p class="pie">Borrador v0.40 — tus datos se quedan en este móvil</p>
   </main>
 
   <button type="button" class="fab" data-accion="nuevo" aria-label="Apuntar un movimiento">+</button>
@@ -230,10 +231,17 @@
         <span>Dentro de</span>
         <select id="cat-padre"></select>
       </label>
-      <label class="campo" id="cat-presupuesto-campo">
-        <span>Presupuesto al mes (opcional)</span>
-        <input id="cat-presupuesto" inputmode="decimal" autocomplete="off" placeholder="Sin presupuesto">
-      </label>
+      <div id="cat-presupuesto-campo">
+        <label class="campo">
+          <span>Presupuesto habitual al mes (opcional)</span>
+          <input id="cat-presupuesto" inputmode="decimal" autocomplete="off" placeholder="Sin presupuesto">
+        </label>
+        <details class="pres-meses" id="cat-pres-meses">
+          <summary>Mes a mes, si algún mes es distinto <span class="desplegar" aria-hidden="true">›</span></summary>
+          <p class="explica">Pon la cantidad de los meses que no son como siempre (0 si ese mes no tiene presupuesto). Los que dejes vacíos llevan lo habitual.</p>
+          <div class="rejilla" data-rejilla="cat"></div>
+        </details>
+      </div>
       <button type="button" class="boton-linea" data-accion="ver-movs-cat" id="cat-ver-movs" hidden>Ver sus movimientos…</button>
       <button type="button" class="boton-linea" data-accion="pasar-cat" hidden>Pasar sus movimientos a otra…</button>
       <button type="button" class="boton-linea" data-accion="mover-a-cat" id="cat-mover-aqui" hidden>Traer aquí movimientos por texto…</button>
@@ -540,6 +548,30 @@
       <p class="error" id="esp-error" hidden></p>
       <div class="acciones">
         <button type="button" class="boton peligro-suave" data-accion="borrar-esperado" id="esp-borrar" hidden>Ya no lo espero</button>
+        <button type="submit" class="boton principal">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Gasto previsto a mano, para la Proyección (v0.40) -->
+  <dialog id="dlg-previsto" class="hoja" aria-labelledby="dlg-previsto-titulo">
+    <form method="dialog" id="form-previsto" novalidate>
+      <div class="hoja-cabecera">
+        <h2 id="dlg-previsto-titulo">Gasto previsto</h2>
+        <button type="button" class="icono" data-accion="cerrar" aria-label="Cerrar">✕</button>
+      </div>
+      <p class="explica">Lo que crees que vas a gastar cada mes, todo junto. Solo se usa en la Proyección.</p>
+      <p class="etiqueta-moneda">En qué moneda</p>
+      <div class="segmentado monedas" id="prev-moneda" role="radiogroup" aria-label="Moneda"></div>
+      <label class="campo">
+        <span>Lo habitual al mes</span>
+        <input id="prev-habitual" inputmode="decimal" autocomplete="off" placeholder="0">
+      </label>
+      <h3 class="grupo-titulo">Mes a mes</h3>
+      <p class="explica">Si algún mes prevés otra cantidad, ponla aquí (0 si ese mes no prevés gastar nada). Los que dejes vacíos llevan lo habitual.</p>
+      <div class="rejilla" data-rejilla="prev"></div>
+      <p class="error" id="prev-error" hidden></p>
+      <div class="acciones">
         <button type="submit" class="boton principal">Guardar</button>
       </div>
     </form>

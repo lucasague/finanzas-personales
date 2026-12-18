@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'f50f52e975';
+const BUILD = '273d328e98';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -34,7 +34,9 @@ let ultimoTipoEvento = 'evento';
 let editandoGuardados = false; // en la Compra, si se están quitando artículos guardados
 let cuentasSel = []; // en el Resumen, las cuentas tocadas en «Saldo de cada cuenta» (v0.31)
 let cuentasVerHasta = 30; // cuántos movimientos de esas cuentas se ven antes de «Ver más»
-const VISTAS = ['resumen', 'movimientos', 'historial', 'calendario', 'compra', 'ajustes'];
+const VISTAS = ['resumen', 'movimientos', 'historial', 'calendario', 'compra', 'ajustes', 'proyeccion'];
+let vistaPrevia = 'resumen'; // de dónde se llegó a la Proyección, para volver
+let mesesProy = 12; // cuántos meses enseña la Proyección
 
 // ---------- Almacenamiento (solo en este dispositivo) ----------
 
@@ -208,13 +210,14 @@ function pintar() {
   $('#nombre-mes').setAttribute('aria-label', porAño ? 'Volver al año actual' : 'Volver al mes actual');
   $('[data-accion="mes-anterior"]').setAttribute('aria-label', porAño ? `${unidad} anterior` : 'Mes anterior');
   $('[data-accion="mes-siguiente"]').setAttribute('aria-label', porAño ? `${unidad} siguiente` : 'Mes siguiente');
-  $('#selector-mes').style.visibility = vista === 'ajustes' || vista === 'compra' ? 'hidden' : 'visible';
+  $('#selector-mes').style.visibility = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' ? 'hidden' : 'visible';
   $('#selector-mes').classList.toggle('anual', porAño);
-  $('.fab').hidden = vista === 'ajustes' || vista === 'compra';
+  $('.fab').hidden = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion';
   $('.fab').setAttribute('aria-label', vista === 'calendario' ? 'Apuntar una fecha' : 'Apuntar un movimiento');
   for (const v of VISTAS) {
     $(`#vista-${v}`).hidden = v !== vista;
     const boton = document.querySelector(`.barra [data-vista="${v}"]`);
+    if (!boton) continue; // la Proyección no tiene botón abajo: se llega desde el Resumen o el Historial
     if (v === vista) boton.setAttribute('aria-current', 'page');
     else boton.removeAttribute('aria-current');
   }
@@ -224,6 +227,7 @@ function pintar() {
   if (vista === 'calendario') pintarCalendario();
   if (vista === 'compra') pintarCompra();
   if (vista === 'ajustes') pintarAjustes();
+  if (vista === 'proyeccion') pintarProyeccion();
 }
 
 function pintarResumen() {
@@ -259,6 +263,7 @@ function pintarResumen() {
   }
   html += tarjetaDeshacer();
   html += tarjetaEsperado(C.esperadoDelMes(datos.esperados, mes, datos.moneda, tasas, datos.esperadosMes), r.ingresos, tasas);
+  html += tarjetaIrAProyeccion();
 
   if (!hayMovs && !filas.length) {
     html += `<div class="tarjeta vacio"><span class="grande" aria-hidden="true">🌱</span>
@@ -651,6 +656,7 @@ function pintarHistorial() {
       ${datos.movimientos.length
         ? `No hay nada apuntado en ${esc(rango ? nombreRango() : C.nombreAño(año))}.<br>Usa las flechas de arriba para ver otro ${rango ? 'periodo' : 'año'}.`
         : 'Cuando apuntes movimientos, aquí verás tus ingresos y gastos del año, mes a mes.'}</div>`
+      + tarjetaIrAProyeccion()
       + (datos.esperados.length ? tablaEsperado(movs, tasas, hoy, periodo) : '');
     return;
   }
@@ -668,9 +674,15 @@ function pintarHistorial() {
   if (sinConvertir) {
     html += `<p class="subtitulo">${sinConvertir} movimiento${sinConvertir === 1 ? '' : 's'} en otra moneda no se cuentan porque falta su tipo de cambio.</p>`;
   }
-  // Los presupuestos son al mes: en el año, cada barra es relativa al mayor gasto.
-  const filas = C.gastoPorCategoria(movs, periodo, datos.categorias, { conPresupuesto: false });
-  if (filas.length) html += `<div class="tarjeta"><h2>¿En qué se fue ${rango ? 'en estos meses' : 'en el año'}?</h2>${pistaDesglose(filas)}${barrasCategorias(filas)}</div>`;
+  html += tarjetaIrAProyeccion();
+  // Las que tienen presupuesto se comparan con lo presupuestado en esos meses (la suma del de cada mes, v0.40).
+  const filas = C.gastoPorCategoria(movs, periodo, datos.categorias);
+  const conPres = filas.some((f) => f.presupuesto != null || f.hijos.some((h) => h.presupuesto != null));
+  if (filas.length) {
+    html += `<div class="tarjeta"><h2>¿En qué se fue ${rango ? 'en estos meses' : 'en el año'}?</h2>
+      ${conPres ? `<p class="explica">Las que tienen presupuesto se comparan con lo presupuestado en ${periodo.length === 1 ? 'ese mes' : `esos ${periodo.length} meses`}.</p>` : ''}
+      ${pistaDesglose(filas)}${barrasCategorias(filas)}</div>`;
+  }
 
   const etqStats = C.estadisticaEtiquetas(movs.filter((m) => enPeriodo.has(C.claveMes(m.fecha))));
   if (etqStats.length) {
@@ -789,9 +801,16 @@ function pintarAjustes() {
   const botonCat = (c, nivel, detalle = '') => `
     <button type="button" class="cat-edit nivel-${nivel}" data-accion="editar-cat" data-id="${esc(c.id)}">
       <span class="emoji" aria-hidden="true">${esc(c.emoji || (nivel > 1 ? '·' : ''))}</span>
-      <span class="texto">${esc(c.nombre)}${c.presupuesto ? `<br><span class="detalle">Presupuesto: ${esc(dinero(c.presupuesto))} al mes</span>` : ''}${detalle}</span>
+      <span class="texto">${esc(c.nombre)}${textoPresupuesto(c)}${detalle}</span>
       <span class="flecha" aria-hidden="true">›</span>
     </button>`;
+  // El habitual y, si los hay, cuántos meses llevan una cantidad propia (v0.40).
+  const textoPresupuesto = (c) => {
+    const n = c.tipo === 'gasto' && c.presupuestoMes ? Object.keys(c.presupuestoMes).length : 0;
+    if (!c.presupuesto && !n) return '';
+    const distintos = n ? `${n} ${n === 1 ? 'mes distinto' : 'meses distintos'}` : '';
+    return `<br><span class="detalle">${c.presupuesto ? `Presupuesto: ${esc(dinero(c.presupuesto))} al mes${n ? ` · ${distintos}` : ''}` : `Presupuesto solo en ${n === 1 ? 'un mes' : `${n} meses`}`}</span>`;
+  };
   const suelta = (c) => sinColocar.has(c.id) && !c.archivada && !C.hijasDe(datos.categorias, c.id).length;
   // Las que tienen subcategorías llevan un › para abrirlas o cerrarlas; de entrada, cerradas (solo las principales).
   const grupo = (tipo) => {
@@ -882,7 +901,7 @@ function pintarAjustes() {
     ${tarjetaArchivadas}
     <div class="tarjeta">
       <h2>Categorías y presupuestos</h2>
-      <p class="explica">Toca una para cambiar su nombre, su icono, dentro de cuál va o ponerle un presupuesto al mes. Toca el › de la izquierda para ver u ocultar sus subcategorías.</p>
+      <p class="explica">Toca una para cambiar su nombre, su icono, dentro de cuál va o ponerle un presupuesto al mes (el de siempre y, si algún mes es distinto, el de ese mes). Toca el › de la izquierda para ver u ocultar sus subcategorías.</p>
       ${hayArbol ? `<button type="button" class="boton-linea" data-accion="plegar-todas">${catAbiertas.size ? 'Ver solo las categorías' : 'Ver también las subcategorías'}</button>` : ''}
       <h3 class="grupo-titulo">Gastos</h3>
       ${grupo('gasto')}
@@ -1369,7 +1388,7 @@ function pintarPadres(seleccion) {
     + (editandoCat ? '' : '<option value="__nueva">+ Crear una categoría nueva para meterla dentro…</option>');
 }
 
-let borradorHija = null; // la categoría a medias mientras se crea la de arriba donde irá dentro: { nombre, emoji, tipo, presupuesto }
+let borradorHija = null; // la categoría a medias mientras se crea la de arriba donde irá dentro: { nombre, emoji, tipo, presupuesto, presMes }
 let catDesdeMov = null; // si la categoría nueva se crea desde el formulario de un movimiento: { parte, idsAntes }
 
 function abrirCategoria(id = null, tipoInicial = 'gasto', borrador = null, padreInicial = null) {
@@ -1386,6 +1405,8 @@ function abrirCategoria(id = null, tipoInicial = 'gasto', borrador = null, padre
   pintarPadres(c ? c.padre : padreInicial);
   $('#cat-presupuesto').value = c && c.presupuesto ? C.importeEditable(c.presupuesto) : (borrador?.presupuesto || '');
   $('#cat-presupuesto-campo').hidden = tipoCat() === 'ingreso';
+  abrirRejilla('cat', c && c.tipo === 'gasto' ? c.presupuestoMes : null, borrador?.presMes || null);
+  $('#cat-pres-meses').open = [...rejillas.cat.borrador.values()].some((t) => String(t).trim());
   $('#cat-borrar').hidden = !c;
   $('#cat-ver-movs').hidden = !c || !datos.movimientos.some((m) => m.categoria === c.id);
   $('#cat-archivar').hidden = !c;
@@ -1409,10 +1430,18 @@ function guardarCategoria() {
     presupuesto = C.parseImporte(txtPres);
     if (presupuesto == null) { err.textContent = 'El presupuesto tiene que ser un importe mayor que cero, o déjalo vacío.'; err.hidden = false; return; }
   }
+  // Lo de cada mes (v0.40): vacío o igual a lo habitual no se guarda.
+  let presupuestoMes = null;
+  if (tipo === 'gasto') {
+    const r = leerRejilla('cat');
+    if (r.error) { err.textContent = r.error; err.hidden = false; $('#cat-pres-meses').open = true; return; }
+    presupuestoMes = C.ponerPresupuestoMes(r.porMes, presupuesto);
+  }
   // "Dentro de" solo ofrece sitios válidos; se comprueba igual por si acaso (sin ciclos ni más de tres niveles).
   const elegido = $('#cat-padre').value || null;
   const padre = elegido && C.padresPosibles(datos.categorias, editandoCat, tipo).some((f) => f.categoria.id === elegido) ? elegido : null;
-  const campos = { emoji: $('#cat-emoji').value.trim().slice(0, 8), nombre, tipo, presupuesto, padre };
+  const campos = { emoji: $('#cat-emoji').value.trim().slice(0, 8), nombre, tipo, presupuesto, padre, presupuestoMes };
+  const sinMeses = (x) => { if (!x.presupuestoMes) delete x.presupuestoMes; return x; };
   const antes = JSON.stringify(datos.categorias);
   if (editandoCat) {
     const c = datos.categorias.find((x) => x.id === editandoCat);
@@ -1421,13 +1450,13 @@ function guardarCategoria() {
       if (c.tipo !== tipo) {
         const suyas = C.descendientes(datos.categorias, c.id);
         for (const x of datos.categorias) {
-          if (x.id !== c.id && suyas.has(x.id)) Object.assign(x, { tipo, presupuesto: tipo === 'ingreso' ? null : x.presupuesto });
+          if (x.id !== c.id && suyas.has(x.id)) sinMeses(Object.assign(x, { tipo, presupuesto: tipo === 'ingreso' ? null : x.presupuesto, presupuestoMes: tipo === 'ingreso' ? null : x.presupuestoMes }));
         }
       }
-      Object.assign(c, campos);
+      sinMeses(Object.assign(c, campos));
     }
   } else {
-    datos.categorias.push({ id: C.nuevoId(), ...campos });
+    datos.categorias.push(sinMeses({ id: C.nuevoId(), ...campos }));
   }
   datos.categorias = C.normalizarArbol(datos.categorias);
   // Guardarla (dentro de otra o como principal) es decidir su sitio: deja de estar "Sin colocar".
@@ -2326,6 +2355,232 @@ async function borrarAbono(idAbono) {
   abrirDeuda(id);
 }
 
+// ---------- Rejilla de meses (v0.40) ----------
+// Doce casillas, una por mes de un año, con flechas para pasar de año y «Pegar una lista de meses». Lo escrito se
+// guarda en un borrador (mes -> texto) para no perderlo al cambiar de año. La usan el presupuesto de una categoría
+// y el gasto previsto de la Proyección.
+const rejillas = {}; // nombre -> { año, borrador: Map(mes -> texto) }
+const contRejilla = (nombre) => document.querySelector(`.rejilla[data-rejilla="${nombre}"]`);
+
+/** `valores`: { mes: céntimos } ya guardados; `textos`: un borrador a medias (Map) que manda sobre ellos. */
+function abrirRejilla(nombre, valores, textos = null) {
+  const borrador = textos ? new Map(textos)
+    : new Map(Object.entries(valores || {}).map(([k, v]) => [k, v ? C.importeEditable(v) : '0']));
+  rejillas[nombre] = { año: añoDeHoy(), borrador };
+  contRejilla(nombre).innerHTML = `
+    <div class="rejilla-cab">
+      <button type="button" class="icono" data-accion="rej-año" data-rejilla="${nombre}" data-n="-1" aria-label="Año anterior">‹</button>
+      <span class="rejilla-año"></span>
+      <button type="button" class="icono" data-accion="rej-año" data-rejilla="${nombre}" data-n="1" aria-label="Año siguiente">›</button>
+    </div>
+    <div class="esp-meses rejilla-casillas"></div>
+    <button type="button" class="boton-linea" data-accion="rej-pegar" data-rejilla="${nombre}">Pegar una lista de meses</button>
+    <div class="rejilla-pegar" hidden>
+      <textarea rows="6" placeholder="enero 2027   $1,000&#10;febrero 2027   $1,200&#10;..."></textarea>
+      <p class="explica">Una línea por mes, con el mes, el año y la cantidad. Lo que pongas entre paréntesis no se tiene en cuenta.</p>
+      <button type="button" class="boton" data-accion="rej-rellenar" data-rejilla="${nombre}">Rellenar los meses</button>
+    </div>
+    <p class="error rejilla-error" hidden></p>`;
+  pintarRejilla(nombre);
+}
+
+function pintarRejilla(nombre) {
+  const r = rejillas[nombre];
+  const cont = contRejilla(nombre);
+  cont.querySelector('.rejilla-año').textContent = C.nombreAño(r.año);
+  cont.querySelector('.rejilla-casillas').innerHTML = C.mesesDelAño(r.año).map((k) => `
+    <label class="campo esp-mes">
+      <span>${esc(C.nombreMes(k))}</span>
+      <input data-mes="${k}" inputmode="decimal" autocomplete="off" placeholder="Lo habitual" value="${esc(r.borrador.get(k) || '')}">
+    </label>`).join('');
+}
+
+function moverRejilla(nombre, n) {
+  const r = rejillas[nombre];
+  r.año = C.moverMes(r.año, 12 * n);
+  pintarRejilla(nombre);
+}
+
+/** Rellena el borrador con una lista pegada ("enero 2027  $1,000"), de cualquier año, y enseña el año del primero. */
+function rellenarRejilla(nombre) {
+  const r = rejillas[nombre];
+  const cont = contRejilla(nombre);
+  const err = cont.querySelector('.rejilla-error');
+  const { porMes, noLeidas } = C.leerListaMeses(cont.querySelector('textarea').value, Number(r.año.slice(0, 4)));
+  const meses = Object.keys(porMes).sort();
+  if (!meses.length) {
+    err.textContent = 'No he entendido la lista. Pon una línea por mes, por ejemplo: enero 2027 $1,000';
+    err.hidden = false;
+    return;
+  }
+  err.hidden = true;
+  for (const k of meses) r.borrador.set(k, porMes[k] ? C.importeEditable(porMes[k]) : '0');
+  r.año = C.inicioDelAño(meses[0], datos.inicioAño);
+  cont.querySelector('.rejilla-pegar').hidden = true;
+  cont.querySelector('textarea').value = '';
+  pintarRejilla(nombre);
+  const notas = [];
+  const fuera = meses.filter((k) => !C.enAño(k, r.año)).length;
+  if (fuera) notas.push(`${fuera} en otro año: usa las flechas para verlos`);
+  if (noLeidas.length) notas.push(`${noLeidas.length} línea${noLeidas.length === 1 ? '' : 's'} sin entender`);
+  aviso(`Rellenados ${meses.length} meses${notas.length ? ` (${notas.join(', ')})` : ''}. Revisa y dale a Guardar`);
+}
+
+/** Lo escrito en la rejilla: { porMes: { mes: importe | null } } o { error } con el mes que no se entiende. */
+function leerRejilla(nombre) {
+  const porMes = {};
+  for (const [k, texto] of rejillas[nombre].borrador) {
+    const txt = String(texto).trim();
+    if (!txt) { porMes[k] = null; continue; }
+    const v = C.parseImporteOCero(txt);
+    if (v == null) return { error: `En ${C.nombreMes(k).toLowerCase()} pon un importe, o déjalo vacío.` };
+    porMes[k] = v;
+  }
+  return { porMes };
+}
+
+// ---------- Proyección (v0.40) ----------
+// Cuánto dinero tendrá al cerrar cada mes: lo de hoy + lo que espera ingresar − lo que prevé gastar, por moneda.
+
+/** El dinero de hoy por moneda: lo mismo que «Tienes hoy» del Resumen. */
+function saldosHoyPorMoneda() {
+  const saldos = {};
+  for (const f of C.saldosPorCuenta(datos.movimientos, datos.cuentas, datos.moneda, datos.transferencias)) {
+    saldos[f.moneda] = (saldos[f.moneda] || 0) + f.saldo;
+  }
+  return saldos;
+}
+
+function calcularProyeccion(n) {
+  return C.proyeccion({
+    saldos: saldosHoyPorMoneda(),
+    desde: C.claveMes(C.hoyISO()),
+    n,
+    esperados: datos.esperados,
+    esperadosMes: datos.esperadosMes,
+    categorias: datos.categorias,
+    base: datos.moneda,
+    prevision: datos.prevision,
+    movimientos: datos.movimientos,
+    tasas: C.tasasDeTodo(datos.movimientos, datos.transferencias),
+  });
+}
+
+/** La entrada a la Proyección desde el Resumen y el Historial, con aviso si algún mes acaba en negativo. */
+function tarjetaIrAProyeccion() {
+  const neg = calcularProyeccion(12).negativos[0];
+  return `<div class="tarjeta"><button type="button" class="cat-edit" data-accion="ver-proyeccion">
+      <span class="emoji" aria-hidden="true">🔭</span>
+      <span class="texto">Proyección<br><span class="detalle ${neg ? 'gasto' : ''}">${neg
+        ? `Ojo: en ${esc(C.nombreMes(neg).toLowerCase())} te quedarías en negativo`
+        : 'Cómo irá tu dinero los próximos meses'}</span></span>
+      <span class="flecha" aria-hidden="true">›</span>
+    </button></div>`;
+}
+
+function pintarProyeccion() {
+  const prev = datos.prevision || C.previsionInicial();
+  const manual = prev.modo === 'manual';
+  const r = calcularProyeccion(mesesProy);
+  const hoy = C.claveMes(C.hoyISO());
+  const cifra = (c, mon) => `${c < 0 ? '−' : ''}${C.formatoMoneda(Math.abs(c), mon)}`;
+  const saldos = saldosHoyPorMoneda();
+  const hoyTxt = Object.keys(saldos).length
+    ? Object.entries(saldos).map(([mo, v]) => cifra(v, mo)).join(' + ') : cifra(0, datos.moneda);
+  const hayPres = datos.categorias.some((c) => c.tipo === 'gasto' && !c.archivada && (c.presupuesto || c.presupuestoMes));
+  const hayEsperado = (datos.esperados || []).some((e) => !e.hasta || e.hasta >= hoy);
+  const enMon = (mo) => `${nombreCorto[mo] || mo} (${mo})`;
+  const volver = vistaPrevia === 'historial' ? 'al Historial' : 'al Resumen';
+
+  let html = `<button type="button" class="boton-linea" data-accion="proy-volver">‹ Volver ${volver}</button>
+    <div class="tarjeta">
+      <h2>Proyección</h2>
+      <p class="explica">Cuánto tendrías al cerrar cada mes: empieza con lo que tienes hoy en tus cuentas, suma lo que esperas ingresar y resta lo que prevés gastar. Cada moneda va por su lado, sin mezclarlas. Este mes solo cuenta lo que falta: lo esperado que aún no ha entrado y lo previsto que aún no has gastado.</p>
+      <p class="subtitulo">Tienes hoy: <strong>${esc(hoyTxt)}</strong></p>
+    </div>
+    <div class="tarjeta">
+      <h2>De dónde sale el gasto</h2>
+      <div class="segmentado" role="radiogroup" aria-label="De dónde sale el gasto">
+        <label><input type="radio" name="proy-modo" value="presupuestos" ${manual ? '' : 'checked'}><span>Mis presupuestos</span></label>
+        <label><input type="radio" name="proy-modo" value="manual" ${manual ? 'checked' : ''}><span>Lo pongo yo</span></label>
+      </div>`;
+  if (!manual) {
+    html += `<p class="explica">Suma los presupuestos de tus categorías de cada mes (el de ese mes, si le pusiste uno distinto). Si una categoría y sus subcategorías tienen presupuesto, cuenta el de la de arriba, que ya incluye las de dentro. Van en ${esc(enMon(datos.moneda))}.</p>
+      ${hayPres ? '' : '<p class="subtitulo gasto">Aún no tienes ningún presupuesto puesto.</p>'}
+      <button type="button" class="boton-linea" data-vista="ajustes">${hayPres ? 'Cambiar mis presupuestos' : 'Poner presupuestos'} en Ajustes ›</button>`;
+  } else {
+    const mo = prev.moneda || datos.moneda;
+    const n = Object.keys(prev.porMes || {}).length;
+    const resumen = prev.habitual || n
+      ? `${prev.habitual ? `${esc(C.formatoMoneda(prev.habitual, mo))} al mes` : `En ${esc(enMon(mo))}`}${n ? ` · ${n} ${n === 1 ? 'mes distinto' : 'meses distintos'}` : ''}`
+      : 'Aún no has puesto cuánto prevés gastar.';
+    html += `<p class="explica">Lo que tú prevés gastar cada mes, todo junto.</p>
+      <p class="subtitulo ${prev.habitual || n ? '' : 'gasto'}">${resumen}</p>
+      <button type="button" class="boton" data-accion="poner-previsto">${prev.habitual || n ? 'Cambiar el gasto previsto' : 'Poner el gasto previsto'}</button>`;
+  }
+  if (!hayEsperado) {
+    html += `<p class="explica">Tampoco hay ingresos esperados: ponlos en Ajustes, en «Ingreso esperado al mes».</p>
+      <button type="button" class="boton-linea" data-accion="nuevo-esperado">+ Poner ingreso esperado</button>`;
+  }
+  html += `</div>
+    <div class="tarjeta">
+      <h2>Cuántos meses ver</h2>
+      <div class="segmentado tres" role="radiogroup" aria-label="Cuántos meses ver">
+        ${[6, 12, 24].map((n) => `<label><input type="radio" name="proy-meses" value="${n}" ${n === mesesProy ? 'checked' : ''}><span>${n} meses</span></label>`).join('')}
+      </div>
+    </div>`;
+  if (r.negativos.length) {
+    const lista = r.negativos.map((k) => C.nombreMes(k).toLowerCase());
+    html += `<div class="tarjeta aviso-negativo"><h2>Ojo</h2>
+      <p>Te quedarías en negativo en ${esc(lista.length > 3 ? `${lista.slice(0, 3).join(', ')} y ${lista.length - 3} meses más` : listaY(lista))}. Esos meses salen en rojo.</p></div>`;
+  }
+  const mesCorto = (k) => `${esc(C.nombreMes(k).slice(0, 3))} ${esc(k.slice(2, 4))}`;
+  for (const mo of r.monedas) {
+    const din = (c) => cifra(c, mo);
+    html += `<div class="tarjeta"><h2>En ${esc(enMon(mo))}</h2>
+      <table class="tabla-esperado tabla-proy">
+        <thead><tr><th></th><th>Entra</th><th>Sale</th><th>Al cerrar</th></tr></thead><tbody>`;
+    for (const f of r.meses) {
+      const x = f.filas[mo];
+      html += `<tr class="${x.cierre < 0 ? 'neg' : ''}"><td>${mesCorto(f.clave)}${f.enCurso ? '*' : ''}</td>
+        <td>${x.entra ? `<span class="ingreso">+${esc(din(x.entra))}</span>` : '—'}</td>
+        <td>${x.sale ? `<span class="gasto">−${esc(din(x.sale))}</span>` : '—'}</td>
+        <td class="cierre">${esc(din(x.cierre))}</td></tr>`;
+    }
+    html += `</tbody></table>
+      <p class="explica">Empiezas con ${esc(din(r.meses[0].filas[mo].inicio))}. * Este mes: solo lo que falta.${mo !== r.monedaGasto && !manual && r.monedas.length > 1 ? ' Los presupuestos van en la moneda principal, así que aquí no restan.' : ''}</p>
+    </div>`;
+  }
+  $('#vista-proyeccion').innerHTML = html;
+}
+
+function abrirPrevisto() {
+  const p = datos.prevision || C.previsionInicial();
+  const moneda = p.moneda || datos.moneda;
+  $('#prev-moneda').innerHTML = Object.keys(C.MONEDAS)
+    .map((cod) => `<label><input type="radio" name="prev-moneda" value="${cod}" ${cod === moneda ? 'checked' : ''}><span>${cod}</span></label>`).join('');
+  $('#prev-habitual').value = p.habitual ? C.importeEditable(p.habitual) : '';
+  abrirRejilla('prev', p.porMes);
+  $('#prev-error').hidden = true;
+  $('#dlg-previsto').showModal();
+}
+
+function guardarPrevisto() {
+  const err = $('#prev-error');
+  const txt = $('#prev-habitual').value.trim();
+  const habitual = txt ? C.parseImporteOCero(txt) : 0;
+  if (habitual == null) { err.textContent = 'Lo habitual tiene que ser un importe, o déjalo vacío.'; err.hidden = false; return; }
+  const r = leerRejilla('prev');
+  if (r.error) { err.textContent = r.error; err.hidden = false; return; }
+  const moneda = document.querySelector('#prev-moneda input:checked')?.value || datos.moneda;
+  const antes = datos.prevision;
+  datos.prevision = { modo: 'manual', moneda, habitual, porMes: C.ponerPresupuestoMes(r.porMes, habitual) || {} };
+  if (!guardar()) { datos.prevision = antes; return; }
+  $('#dlg-previsto').close();
+  aviso('Gasto previsto guardado');
+  pintar();
+}
+
 // ---------- Ingreso esperado ----------
 
 function abrirEsperado(grupo = null) {
@@ -2764,7 +3019,7 @@ const datosVacios = () => {
   const igual = (k) => JSON.stringify(datos[k]) === JSON.stringify(ini[k]);
   return !datos.movimientos.length && !datos.transferencias.length && !datos.deudas.length
     && !datos.eventos.length && !datos.compra.length && !datos.catalogo.length
-    && igual('categorias') && igual('cuentas') && igual('moneda') && igual('inicioAño') && igual('cambiosFijos');
+    && igual('categorias') && igual('cuentas') && igual('moneda') && igual('inicioAño') && igual('cambiosFijos') && igual('prevision');
 };
 
 async function sincronizar(manual) {
@@ -3137,6 +3392,12 @@ document.addEventListener('click', (e) => {
     case 'borrar-esperado': borrarEsperado(); break;
     case 'esp-pegar': $('#esp-pegar-bloque').hidden = false; $('#esp-pegar-texto').focus(); break;
     case 'esp-rellenar': rellenarMesesEsperado(); break;
+    case 'rej-año': moverRejilla(el.dataset.rejilla, Number(el.dataset.n)); break;
+    case 'rej-pegar': { const b = contRejilla(el.dataset.rejilla).querySelector('.rejilla-pegar'); b.hidden = false; b.querySelector('textarea').focus(); break; }
+    case 'rej-rellenar': rellenarRejilla(el.dataset.rejilla); break;
+    case 'ver-proyeccion': vistaPrevia = vista; vista = 'proyeccion'; pintar(); window.scrollTo(0, 0); break;
+    case 'proy-volver': vista = vistaPrevia || 'resumen'; pintar(); window.scrollTo(0, 0); break;
+    case 'poner-previsto': abrirPrevisto(); break;
     case 'cerrar': el.closest('dialog').close(); break;
     // En el Historial las flechas mueven de año en año.
     // Con un rango de meses, las flechas lo mueven de su propia longitud.
@@ -3250,6 +3511,26 @@ $('#dlg-abono').addEventListener('close', () => {
   setTimeout(() => abrirDeuda(editandoDeuda), 0);
 });
 $('#form-esperado').addEventListener('submit', (e) => { e.preventDefault(); guardarEsperado(); });
+$('#form-previsto').addEventListener('submit', (e) => { e.preventDefault(); guardarPrevisto(); });
+// Rejillas de meses (v0.40): lo que se escribe en cada mes va a su borrador, para no perderlo al cambiar de año.
+document.addEventListener('input', (e) => {
+  const inp = e.target.closest && e.target.closest('.rejilla input[data-mes]');
+  if (!inp) return;
+  const r = rejillas[inp.closest('.rejilla').dataset.rejilla];
+  if (r) r.borrador.set(inp.dataset.mes, inp.value);
+});
+// Proyección: de dónde sale el gasto y cuántos meses ver.
+$('#vista-proyeccion').addEventListener('change', (e) => {
+  if (e.target.name === 'proy-modo') {
+    datos.prevision = { ...(datos.prevision || C.previsionInicial()), modo: e.target.value === 'manual' ? 'manual' : 'presupuestos' };
+    guardar();
+    pintar();
+    if (datos.prevision.modo === 'manual' && !datos.prevision.habitual && !Object.keys(datos.prevision.porMes || {}).length) abrirPrevisto();
+  } else if (e.target.name === 'proy-meses') {
+    mesesProy = Number(e.target.value) || 12;
+    pintar();
+  }
+});
 $('#form-evento').addEventListener('submit', (e) => { e.preventDefault(); guardarEvento(); });
 $('#form-compra').addEventListener('submit', (e) => { e.preventDefault(); añadirCompra(); });
 $('#compra-guardados').addEventListener('submit', (e) => { e.preventDefault(); guardarArticuloNuevo(); });
@@ -3287,7 +3568,7 @@ $('#cat-nombre').addEventListener('input', () => {
 $('#cat-padre').addEventListener('change', () => {
   if ($('#cat-padre').value !== '__nueva') return;
   const tipo = tipoCat();
-  borradorHija = { nombre: $('#cat-nombre').value, emoji: $('#cat-emoji').value, tipo, presupuesto: $('#cat-presupuesto').value };
+  borradorHija = { nombre: $('#cat-nombre').value, emoji: $('#cat-emoji').value, tipo, presupuesto: $('#cat-presupuesto').value, presMes: new Map(rejillas.cat.borrador) };
   abrirCategoria(null, tipo);
   $('#dlg-cat-titulo').textContent = 'Nueva categoría (la de arriba)';
 });

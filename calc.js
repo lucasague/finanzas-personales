@@ -35,7 +35,7 @@ export const CUENTAS_POR_DEFECTO = [
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
   'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-export const VERSION_DATOS = 9;
+export const VERSION_DATOS = 10; // 10: presupuesto por mes y proyección (v0.40)
 export const INICIO_AÑO_POR_DEFECTO = 9; // septiembre: el año va de septiembre a agosto
 
 export function datosIniciales() {
@@ -51,6 +51,7 @@ export function datosIniciales() {
     sinColocar: [], // categorías con movimientos que no estaban en la lista al organizarlas: le faltan sitio
     esperados: [], // ingreso esperado al mes (ver "Ingreso esperado")
     esperadosMes: [], // lo esperado de un mes concreto, cuando no es lo habitual
+    prevision: previsionInicial(), // de dónde sale el gasto en la Proyección (ver "Proyección")
     cambiosFijos: {}, // tipo de cambio escrito a mano por mes, "CRC>MXN": { "2026-12": 0.035 }; solo se usa si no hay uno sacado de lo apuntado
     iconosAuto: true, // ya se pusieron los iconos por el nombre (ver ponerIconos)
     eventos: [], // calendario: cumpleaños, eventos y fechas importantes
@@ -229,8 +230,8 @@ export function resumenMes(movimientos, clave) {
  * lo de esa categoría más lo de sus subcategorías.
  * fraccion: gastado/presupuesto si hay presupuesto; si no, en las principales gastado/mayor gasto y en las
  * subcategorías gastado/gasto de la de arriba (para dibujar la barra).
- * `clave` puede ser un mes o una lista de meses (un año); con conPresupuesto: false no se miran los
- * presupuestos, que son al mes.
+ * `clave` puede ser un mes o una lista de meses (un año): el presupuesto es el de ese mes (presupuestoDelMes) o,
+ * con varios meses, la suma de los de cada uno. Con conPresupuesto: false no se miran los presupuestos.
  */
 export function gastoPorCategoria(movimientos, clave, categorias, { conPresupuesto = true } = {}) {
   const claves = new Set(Array.isArray(clave) ? clave : [clave]);
@@ -249,10 +250,12 @@ export function gastoPorCategoria(movimientos, clave, categorias, { conPresupues
     if (!hijas.has(c.padre)) hijas.set(c.padre, []);
     hijas.get(c.padre).push(c);
   }
-  const conPres = (c) => conPresupuesto && c.presupuesto > 0;
+  // El presupuesto de cada categoría es el de ese mes (v0.40); con varios meses, la suma de los de cada uno.
+  const presDe = (c) => (conPresupuesto ? presupuestoDelPeriodo(c, [...claves]) : null);
+  const conPres = (c) => presDe(c) != null;
   const ordenar = (filas) => filas.sort((a, b) => b.gastado - a.gastado || (b.presupuesto || 0) - (a.presupuesto || 0));
   const acabar = (f, total) => {
-    const p = conPres(f.categoria) ? f.categoria.presupuesto : null;
+    const p = presDe(f.categoria);
     const fila = {
       categoria: f.categoria,
       gastado: f.gastado,
@@ -559,6 +562,8 @@ export function validarCopia(obj) {
         nombre: typeof c.nombre === 'string' && c.nombre.trim() ? c.nombre.trim().slice(0, 40) : 'Sin nombre',
         tipo: c.tipo === 'ingreso' ? 'ingreso' : 'gasto',
         presupuesto: c.tipo === 'ingreso' ? null : pres,
+        // Hasta la versión 9 el presupuesto era el mismo todos los meses: sin cantidades propias.
+        ...(c.tipo !== 'ingreso' && validarPresupuestoMes(c.presupuestoMes) ? { presupuestoMes: validarPresupuestoMes(c.presupuestoMes) } : {}),
         // Hasta la versión 4 no había subcategorías: todas son principales.
         padre: typeof c.padre === 'string' && c.padre ? c.padre : null,
         ...(c.archivada === true ? { archivada: true } : {}),
@@ -626,6 +631,8 @@ export function validarCopia(obj) {
         esperados: validarEsperados(obj.esperados),
         esperadosMes: validarEsperadosMes(obj.esperadosMes),
         cambiosFijos: cambiosFijosValidos(obj.cambiosFijos),
+        // Hasta la versión 9 no había proyección.
+        prevision: validarPrevision(obj.prevision),
         // Hasta la versión 6 no se ponían iconos por el nombre: se ponen una vez al abrir.
         iconosAuto: obj.iconosAuto === true,
         // Hasta la versión 7 no había calendario ni lista de compra.
@@ -1225,6 +1232,190 @@ export function esperadoVsRealDeLinea(movimientos, esperados, grupo, desde, tasa
     return { clave, esperado, real: real.total, diferencia: real.total - esperado, sinTasa: real.sinTasa + (t == null ? 1 : 0), hayEsperado: true };
   });
   return { nombre: linea.nombre, moneda, categoria: linea.categoria, meses, hayAlguno: meses.some((f) => f.hayEsperado) };
+}
+
+// ---------- Presupuesto por mes (v0.40) ----------
+// Cada categoría de gasto tiene su presupuesto habitual (`presupuesto`, céntimos o null) y puede llevar uno propio
+// en algunos meses: `presupuestoMes: { "AAAA-MM": céntimos }` (0 = ese mes sin presupuesto). Un mes sin cantidad
+// propia usa lo habitual. Los presupuestos van en la moneda principal.
+
+/** Presupuesto de la categoría en ese mes (el propio del mes o lo habitual); null si no tiene. */
+export function presupuestoDelMes(c, clave) {
+  if (!c || c.tipo === 'ingreso') return null;
+  const propio = c.presupuestoMes && Object.prototype.hasOwnProperty.call(c.presupuestoMes, clave);
+  const p = propio ? c.presupuestoMes[clave] : c.presupuesto;
+  return Number.isInteger(p) && p > 0 ? p : null;
+}
+
+/** Suma de los presupuestos de la categoría en esos meses; null si no tiene en ninguno. */
+export function presupuestoDelPeriodo(c, claves) {
+  let total = null;
+  for (const k of claves) {
+    const p = presupuestoDelMes(c, k);
+    if (p != null) total = (total || 0) + p;
+  }
+  return total;
+}
+
+function validarPresupuestoMes(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const res = {};
+  for (const [k, v] of Object.entries(obj)) if (esClaveMes(k) && Number.isInteger(v) && v >= 0) res[k] = v;
+  return Object.keys(res).length ? res : null;
+}
+
+/**
+ * Las cantidades propias de cada mes a partir de lo escrito: `porMes` es { mes: importe | null }; null, o lo mismo
+ * que lo habitual, deja ese mes con lo habitual. Devuelve el objeto nuevo, o null si no queda ningún mes propio.
+ */
+export function ponerPresupuestoMes(porMes, habitual) {
+  const res = {};
+  for (const [mes, importe] of Object.entries(porMes || {})) {
+    if (!esClaveMes(mes) || importe == null || !Number.isInteger(importe) || importe < 0) continue;
+    if (importe === (habitual || 0)) continue;
+    res[mes] = importe;
+  }
+  return Object.keys(res).length ? res : null;
+}
+
+/**
+ * Las ramas que cuentan para el gasto presupuestado de un mes, cada una una sola vez: si una categoría tiene
+ * presupuesto ese mes, ese cubre todo lo que cuelga de ella (igual que en gastoPorCategoria, donde se compara con
+ * lo suyo más lo de sus subcategorías) y los de dentro no se suman aparte; si no tiene, se mira en sus
+ * subcategorías. Las archivadas no cuentan (sus subcategorías sí). Devuelve [{ categoria, presupuesto }].
+ */
+export function ramasConPresupuesto(categorias, clave) {
+  const cats = normalizarArbol((categorias || []).filter((c) => c.tipo === 'gasto'));
+  const original = new Map((categorias || []).map((c) => [c.id, c]));
+  const hijas = new Map();
+  for (const c of cats) {
+    if (!hijas.has(c.padre)) hijas.set(c.padre, []);
+    hijas.get(c.padre).push(c);
+  }
+  const res = [];
+  const bajar = (padre) => {
+    for (const c of hijas.get(padre) || []) {
+      const p = c.archivada ? null : presupuestoDelMes(c, clave);
+      if (p != null) res.push({ categoria: original.get(c.id), presupuesto: p });
+      else bajar(c.id);
+    }
+  };
+  bajar(null);
+  return res;
+}
+
+/** Gasto presupuestado de un mes: la suma de sus ramas con presupuesto (ver ramasConPresupuesto). */
+export function presupuestoTotalDelMes(categorias, clave) {
+  return ramasConPresupuesto(categorias, clave).reduce((t, r) => t + r.presupuesto, 0);
+}
+
+// ---------- Proyección (v0.40) ----------
+// Cuánto dinero habrá al cerrar cada mes: lo de hoy + lo esperado − lo que se prevé gastar, encadenando un mes con
+// el siguiente y cada moneda por su lado. El gasto previsto sale de la suma de los presupuestos o de lo que la
+// persona pone a mano: `prevision` = { modo: 'presupuestos' | 'manual', moneda, habitual, porMes: { mes: importe } }.
+
+export function previsionInicial() {
+  return { modo: 'presupuestos', moneda: null, habitual: 0, porMes: {} };
+}
+
+function validarPrevision(p) {
+  const res = previsionInicial();
+  if (!p || typeof p !== 'object') return res;
+  if (p.modo === 'manual') res.modo = 'manual';
+  if (MONEDAS[p.moneda]) res.moneda = p.moneda;
+  if (Number.isInteger(p.habitual) && p.habitual > 0) res.habitual = p.habitual;
+  res.porMes = validarPresupuestoMes(p.porMes) || {};
+  return res;
+}
+
+/** Gasto previsto a mano en un mes: { importe, moneda }. `base` es la moneda si no se eligió otra. */
+export function gastoPrevistoDelMes(prevision, clave, base) {
+  const p = prevision || previsionInicial();
+  const propio = p.porMes && Object.prototype.hasOwnProperty.call(p.porMes, clave);
+  return { importe: propio ? p.porMes[clave] : (p.habitual || 0), moneda: p.moneda || base };
+}
+
+/**
+ * Proyección mes a mes, por moneda y sin mezclarlas. Recibe:
+ * - saldos: { moneda: céntimos }, el dinero de hoy (lo de todas las cuentas);
+ * - desde: el mes de hoy; n: cuántos meses;
+ * - esperados, esperadosMes: el ingreso esperado (cada línea en su moneda);
+ * - categorias, base: los presupuestos, que van en la moneda principal;
+ * - prevision: de dónde sale el gasto (ver arriba);
+ * - movimientos (tal cual) y tasas: para el mes en curso.
+ * El saldo de hoy ya lleva lo que entró y salió este mes, así que el mes en curso solo cuenta lo que falta: lo
+ * esperado que aún no ha entrado (en esa moneda) y lo previsto que aún no se ha gastado (con presupuestos, rama por
+ * rama: lo que se pasó en una no se come lo que queda en otra).
+ * Devuelve { monedas, meses: [{ clave, enCurso, filas: { moneda: { inicio, entra, sale, cierre } } }], negativos }:
+ * `negativos` son los meses con algún cierre por debajo de cero.
+ */
+export function proyeccion({ saldos = {}, desde, n = 12, esperados = [], esperadosMes = [], categorias = [], base = 'MXN',
+  prevision = null, movimientos = [], tasas = new Map() }) {
+  const prev = prevision || previsionInicial();
+  const manual = prev.modo === 'manual';
+  const monedaGasto = manual ? (prev.moneda || base) : base;
+  const meses = Array.from({ length: Math.max(1, Math.min(60, n)) }, (_, i) => moverMes(desde, i));
+  const delMes = movimientos.filter((m) => claveMes(m.fecha) === desde);
+
+  const entraDe = (clave) => {
+    const r = {};
+    for (const tramo of esperadosDelMes(esperados, clave)) {
+      const { importe, moneda } = importeDelMes(tramo, clave, esperadosMes);
+      r[moneda] = (r[moneda] || 0) + importe;
+    }
+    return r;
+  };
+  const saleDe = (clave, enCurso) => {
+    if (manual) {
+      const { importe } = gastoPrevistoDelMes(prev, clave, base);
+      if (!enCurso) return importe;
+      let gastado = 0;
+      for (const m of delMes) if (m.tipo === 'gasto') gastado += valorEn(m, monedaGasto, tasas) || 0;
+      return Math.max(0, importe - gastado);
+    }
+    const ramas = ramasConPresupuesto(categorias, clave);
+    if (!enCurso) return ramas.reduce((t, r) => t + r.presupuesto, 0);
+    let falta = 0;
+    for (const r of ramas) {
+      const ids = descendientes(categorias, r.categoria.id);
+      let gastado = 0;
+      for (const m of delMes) if (m.tipo === 'gasto' && ids.has(m.categoria)) gastado += valorEn(m, base, tasas) || 0;
+      falta += Math.max(0, r.presupuesto - gastado);
+    }
+    return falta;
+  };
+
+  const porMes = meses.map((clave, i) => {
+    const enCurso = i === 0;
+    const entra = entraDe(clave);
+    if (enCurso) {
+      // Lo que ya entró este mes en cada moneda no se vuelve a contar.
+      const real = {};
+      for (const m of delMes) if (m.tipo === 'ingreso') real[m.moneda || base] = (real[m.moneda || base] || 0) + m.importe;
+      for (const mo of Object.keys(entra)) entra[mo] = Math.max(0, entra[mo] - (real[mo] || 0));
+    }
+    return { clave, enCurso, entra, sale: saleDe(clave, enCurso) };
+  });
+
+  const usadas = new Set(Object.keys(saldos).filter((mo) => saldos[mo] !== 0));
+  for (const f of porMes) for (const mo of Object.keys(f.entra)) if (f.entra[mo]) usadas.add(mo);
+  if (porMes.some((f) => f.sale)) usadas.add(monedaGasto);
+  if (!usadas.size) usadas.add(base);
+  const monedas = [...usadas].sort((a, b) => (a === base ? -1 : b === base ? 1 : a.localeCompare(b)));
+
+  const lleva = Object.fromEntries(monedas.map((mo) => [mo, saldos[mo] || 0]));
+  const res = porMes.map((f) => {
+    const filas = {};
+    for (const mo of monedas) {
+      const entra = f.entra[mo] || 0;
+      const sale = mo === monedaGasto ? f.sale : 0;
+      const cierre = lleva[mo] + entra - sale;
+      filas[mo] = { inicio: lleva[mo], entra, sale, cierre };
+      lleva[mo] = cierre;
+    }
+    return { clave: f.clave, enCurso: f.enCurso, filas };
+  });
+  return { monedas, monedaGasto, meses: res, negativos: res.filter((f) => Object.values(f.filas).some((x) => x.cierre < 0)).map((f) => f.clave) };
 }
 
 // ---------- Traer datos de Wallet (BudgetBakers) ----------
