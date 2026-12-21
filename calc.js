@@ -1317,6 +1317,17 @@ export function ponerPresupuestoMes(porMes, habitual) {
 }
 
 /**
+ * Un presupuesto anual repartido entre los `n` meses que quedan: a `total` se le quita lo ya gastado en los meses
+ * cerrados y el resto se divide a partes iguales (los céntimos sueltos, a los primeros). Nunca baja de cero.
+ */
+export function repartirAnual(total, gastado, n) {
+  if (!(n > 0)) return [];
+  const resto = Math.max(0, total - gastado);
+  const base = Math.floor(resto / n);
+  return Array.from({ length: n }, (_, i) => base + (i < resto - base * n ? 1 : 0));
+}
+
+/**
  * Las ramas que cuentan para el gasto presupuestado de un mes, cada una una sola vez: si una categoría tiene
  * presupuesto ese mes, ese cubre todo lo que cuelga de ella (igual que en gastoPorCategoria, donde se compara con
  * lo suyo más lo de sus subcategorías) y los de dentro no se suman aparte; si no tiene, se mira en sus

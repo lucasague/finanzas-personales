@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'dbac9281ac';
+const BUILD = 'd1b83b69bb';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2706,12 +2706,15 @@ function pintarPresupuesto() {
       <button type="button" class="boton-linea" data-accion="pres-usar">Usar estos presupuestos en la Proyección</button></div>`;
   }
   html += `<div class="tarjeta tabla-pres-caja"><div class="tabla-ancha"><table class="tabla-esperado tabla-pres">
-    <thead><tr><th class="col-nombre"></th><th class="col-prom">Prom.</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
+    <thead><tr><th class="col-nombre"></th><th class="col-prom">Prom.</th><th>Año</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
   m.filas.forEach((f, i) => {
     const c = f.categoria;
     const nombre = `${'<span class="sangria"></span>'.repeat(f.nivel)}${c.emoji ? `${esc(c.emoji)} ` : ''}${esc(c.nombre)}`;
     html += `<tr class="${f.editable ? '' : 'cabecera-fila'}"><td class="col-nombre">${nombre}</td>
       <td class="col-prom">${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
+    html += f.editable && m.meses.some((k) => k >= m.actual)
+      ? `<td class="entrada"><input class="pres-anual" inputmode="decimal" autocomplete="off" placeholder="—" aria-label="Presupuesto del año" data-cat="${esc(c.id)}" value="${esc(textoAnual(f, m))}"></td>`
+      : '<td>—</td>';
     for (const k of m.meses) {
       if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
       if (f.editable) {
@@ -2723,17 +2726,60 @@ function pintarPresupuesto() {
   });
   html += `</tbody><tfoot>`;
   m.pie.forEach((p, i) => {
-    html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
+    html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td><td></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
   });
   html += `</tfoot></table></div>
-    <p class="explica">«Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
+    <p class="explica">En «Año» puedes escribir el presupuesto de todo el año: se quita lo ya gastado en los meses cerrados y el resto se reparte entre los que quedan. «Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
   $('#vista-presupuesto').innerHTML = html;
 }
 
 /** Tras escribir en una casilla: se rehacen solo las cifras que dependen de ella, sin tocar las casillas. */
 function actualizarTablaPresupuesto() {
   const m = modeloPresupuesto();
+  for (const inp of document.querySelectorAll('#vista-presupuesto .pres-anual')) {
+    if (inp === document.activeElement) continue;
+    const f = m.filas.find((x) => x.editable && x.categoria.id === inp.dataset.cat);
+    if (f) inp.value = textoAnual(f, m);
+  }
   for (const td of document.querySelectorAll('#vista-presupuesto [data-k]')) td.innerHTML = m.celdas.get(td.dataset.k) || '—';
+}
+
+// Columna «Año» (v0.47): lo gastado en los meses cerrados más lo presupuestado en los que quedan.
+function textoAnual(f, m) {
+  let total = 0;
+  let hay = false;
+  for (const k of m.meses) {
+    if (k < m.actual) { total += f.real[k] || 0; continue; }
+    const p = C.presupuestoDelMes(f.categoria, k);
+    if (p) { total += p; hay = true; }
+  }
+  return hay ? C.importeEditable(total) : '';
+}
+
+/** Escrito el presupuesto del año: se reparte entre los meses que quedan. */
+function ponerAnual(inp) {
+  const c = datos.categorias.find((x) => x.id === inp.dataset.cat);
+  if (!c) return;
+  const txt = inp.value.trim();
+  const v = txt ? C.parseImporteOCero(txt) : null;
+  inp.classList.toggle('mal', txt !== '' && v == null);
+  if (txt !== '' && v == null) return;
+  const m = modeloPresupuesto();
+  const f = m.filas.find((x) => x.editable && x.categoria.id === c.id);
+  if (!f) return;
+  const quedan = m.meses.filter((k) => k >= m.actual);
+  const gastado = m.meses.filter((k) => k < m.actual).reduce((t, k) => t + (f.real[k] || 0), 0);
+  const partes = v == null ? quedan.map(() => null) : C.repartirAnual(v, gastado, quedan.length);
+  quedan.forEach((k, i) => C.ponerPresupuestoDeMes(c, k, partes[i]));
+  if (!guardar()) return;
+  for (const casilla of document.querySelectorAll('#vista-presupuesto .pres-in')) {
+    if (casilla.dataset.cat !== c.id) continue;
+    const p = C.presupuestoDelMes(c, casilla.dataset.mes);
+    casilla.value = p ? C.importeEditable(p) : '';
+    casilla.classList.remove('mal');
+  }
+  actualizarTablaPresupuesto();
+  if (v != null && v < gastado) aviso(`En «${c.nombre}» ya llevas gastado más que eso este año`);
 }
 
 function alEscribirPresupuesto(inp) {
@@ -2767,6 +2813,8 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const inp = e.target.closest && e.target.closest('.pres-in');
   if (inp) guardar();
+  const anual = e.target.closest && e.target.closest('.pres-anual');
+  if (anual) ponerAnual(anual);
 });
 
 // ---------- Ingreso esperado ----------
