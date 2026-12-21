@@ -1,7 +1,7 @@
 // Service worker: red primero (así una versión nueva se ve al momento) y caché para funcionar sin conexión.
-// 9d0b06e4d5 lo sustituye bin/publicar.sh por una huella del contenido: cada publicación cambia este archivo,
+// e00f1628d4 lo sustituye bin/publicar.sh por una huella del contenido: cada publicación cambia este archivo,
 // el navegador detecta el service worker nuevo y la app muestra "Hay una versión nueva".
-const BUILD = '9d0b06e4d5';
+const BUILD = 'e00f1628d4';
 const CACHE = 'mis-cuentas-' + BUILD;
 const ARCHIVOS = [
   './',

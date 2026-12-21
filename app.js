@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '9d0b06e4d5';
+const BUILD = 'e00f1628d4';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -315,7 +315,7 @@ function pintarResumen() {
       if (f.sinConvertir) html += `<p class="subtitulo">${esc(f.cuenta.nombre)}: ${esc(plural(f.sinConvertir, 'movimiento', 'movimientos'))} en otra moneda sin tipo de cambio: no cuenta aún.</p>`;
     }
     if (sinCuenta) html += filaSinCuenta(cifra(sinCuenta.saldo, sinCuenta.moneda), sinCuenta.saldo < 0);
-    if (saldos.length > 1) html += `<p class="subtitulo">Total: <strong>${esc([...totales].map(([mon, t]) => cifra(t, mon)).join(' + '))}</strong></p>`;
+    if (saldos.length > 1) html += `<p class="subtitulo">Total: <strong>${esc(dineroHoy.usd ? dineroHoy.texto : [...totales].map(([mon, t]) => cifra(t, mon)).join(' + '))}</strong></p>`;
     if (cuentasSel.length) html += detalleCuentasSel(deCuentas.filter((f) => cuentasSel.includes(f.cuenta.id)), cifra);
     html += `</div>`;
   }
@@ -2478,7 +2478,14 @@ function saldosHoyPorMoneda() {
   return saldos;
 }
 
+// Juan (21/12/2026): con más de una moneda, la Proyección y «Al cerrar» van juntos en dólares.
 function calcularProyeccion(n) {
+  const r = proyeccionPorMoneda(n);
+  if (r.monedas.length < 2) return r;
+  return C.proyeccionEnDolares(r, C.tasasDeTodo(datos.movimientos, datos.transferencias), C.claveMes(C.hoyISO()));
+}
+
+function proyeccionPorMoneda(n) {
   return C.proyeccion({
     saldos: saldosHoyPorMoneda(),
     desde: C.claveMes(C.hoyISO()),
@@ -2517,8 +2524,8 @@ function pintarProyeccion() {
   const hoy = C.claveMes(C.hoyISO());
   const cifra = (c, mon) => `${c < 0 ? '−' : ''}${C.formatoMoneda(Math.abs(c), mon)}`;
   const saldos = saldosHoyPorMoneda();
-  const hoyTxt = Object.keys(saldos).length
-    ? Object.entries(saldos).map(([mo, v]) => cifra(v, mo)).join(' + ') : cifra(0, datos.moneda);
+  const hoyTxt = !Object.keys(saldos).length ? cifra(0, datos.moneda)
+    : r.fuera ? cifra(r.meses[0].filas.USD.inicio, 'USD') : Object.entries(saldos).map(([mo, v]) => cifra(v, mo)).join(' + ');
   const hayPres = datos.categorias.some((c) => c.tipo === 'gasto' && !c.archivada && (c.presupuesto || c.presupuestoMes));
   const hayEsperado = (datos.esperados || []).some((e) => !e.hasta || e.hasta >= hoy);
   const enMon = (mo) => `${nombreCorto[mo] || mo} (${mo})`;
@@ -2527,7 +2534,7 @@ function pintarProyeccion() {
   let html = `<button type="button" class="boton-linea" data-accion="proy-volver">‹ Volver ${volver}</button>
     <div class="tarjeta">
       <h2>Proyección</h2>
-      <p class="explica">Cuánto tendrías al cerrar cada mes: empieza con lo que tienes hoy en tus cuentas, suma lo que esperas ingresar y resta lo que prevés gastar. Cada moneda va por su lado, sin mezclarlas. Este mes solo cuenta lo que falta: lo esperado que aún no ha entrado y lo previsto que aún no has gastado.</p>
+      <p class="explica">Cuánto tendrías al cerrar cada mes: empieza con lo que tienes hoy en tus cuentas, suma lo que esperas ingresar y resta lo que prevés gastar. ${r.fuera ? 'Todo va junto en dólares. ' : ''}Este mes solo cuenta lo que falta: lo esperado que aún no ha entrado y lo previsto que aún no has gastado.</p>
       <p class="subtitulo">Tienes hoy: <strong>${esc(hoyTxt)}</strong></p>
       <button type="button" class="boton-linea" data-accion="ver-presupuesto">Ver la tabla de presupuestos mes a mes ›</button>
     </div>
@@ -2568,6 +2575,7 @@ function pintarProyeccion() {
       <p>Te quedarías en negativo en ${esc(lista.length > 3 ? `${lista.slice(0, 3).join(', ')} y ${lista.length - 3} meses más` : listaY(lista))}. Esos meses salen en rojo.</p></div>`;
   }
   const mesCorto = (k) => `${esc(C.nombreMes(k).slice(0, 3))} ${esc(k.slice(2, 4))}`;
+  if (r.fuera?.length) html += `<p class="subtitulo">Sin contar ${esc(listaY(r.fuera))}: falta el tipo de cambio a dólar.</p>`;
   for (const mo of r.monedas) {
     const din = (c) => cifra(c, mo);
     html += `<div class="tarjeta"><h2>En ${esc(enMon(mo))}</h2>
@@ -2709,7 +2717,7 @@ function pintarPresupuesto() {
     html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
   });
   html += `</tfoot></table></div>
-    <p class="explica">Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. Si algo está en otra moneda, «Al cerrar» sale en una fila por moneda.</p></div>`;
+    <p class="explica">Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
   $('#vista-presupuesto').innerHTML = html;
 }
 

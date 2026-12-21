@@ -566,8 +566,8 @@ main:has(#vista-presupuesto:not([hidden])) { max-width: none; padding-left: 6px;
 .tabla-pres thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie); padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--borde); }
 .tabla-pres .col-nombre { box-sizing: border-box; width: 8.5rem; min-width: 8.5rem; max-width: 8.5rem; }
 .tabla-pres .col-prom { position: sticky; left: 8.5rem; z-index: 1; box-sizing: border-box; min-width: 5.5rem; background-color: var(--superficie); box-shadow: 1px 0 0 var(--borde); }
-.tabla-pres tr.cabecera-fila td.col-prom, .tabla-pres tfoot tr.cierre td.col-prom { background-image: linear-gradient(color-mix(in srgb, var(--texto-suave) 8%, transparent), color-mix(in srgb, var(--texto-suave) 8%, transparent)); }
-.tabla-pres tfoot tr.cierre td.col-nombre { background-image: linear-gradient(color-mix(in srgb, var(--texto-suave) 8%, transparent), color-mix(in srgb, var(--texto-suave) 8%, transparent)); }
+.tabla-pres tr.cabecera-fila td.col-prom, .tabla-pres tfoot tr.cierre td.col-prom { background-color: var(--superficie); background-image: linear-gradient(color-mix(in srgb, var(--texto-suave) 8%, transparent), color-mix(in srgb, var(--texto-suave) 8%, transparent)); }
+.tabla-pres tfoot tr.cierre td.col-nombre { background-color: var(--superficie); background-image: linear-gradient(color-mix(in srgb, var(--texto-suave) 8%, transparent), color-mix(in srgb, var(--texto-suave) 8%, transparent)); }
 .tabla-pres thead th.col-nombre, .tabla-pres thead th.col-prom { z-index: 3; }
 .tabla-pres tfoot td { position: static; }
 .tabla-pres tfoot td.col-nombre, .tabla-pres tfoot td.col-prom { position: sticky; }

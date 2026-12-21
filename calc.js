@@ -404,6 +404,23 @@ export function sumaEnDolares(filas, tasas, mes) {
 }
 
 /**
+ * La proyección de varias monedas, junta en dólares (una sola fila por mes), con el cambio del mes `mes`.
+ * `fuera` son las monedas de las que no se sabe el cambio y no se suman.
+ */
+export function proyeccionEnDolares(proy, tasas, mes) {
+  const fuera = proy.monedas.filter((mo) => saldoEnDolares(100, mo, tasas, mes) == null);
+  const meses = proy.meses.map(({ clave, enCurso, filas }) => {
+    const u = { inicio: 0, entra: 0, sale: 0, cierre: 0 };
+    for (const mo of proy.monedas) {
+      if (fuera.includes(mo)) continue;
+      for (const c of Object.keys(u)) u[c] += saldoEnDolares(filas[mo][c], mo, tasas, mes);
+    }
+    return { clave, enCurso, filas: { USD: u } };
+  });
+  return { ...proy, monedas: ['USD'], meses, negativos: meses.filter((m) => m.filas.USD.cierre < 0).map((m) => m.clave), fuera };
+}
+
+/**
  * Los movimientos de unas cuentas (`ids`) y los pasos entre cuentas que salen de alguna o llegan a alguna (marcados
  * `esTrans: true`; uno entre dos de ellas sale una sola vez), de más reciente a más antiguo. No toca lo que recibe.
  */
