@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'e39f515535';
+const BUILD = 'df65c29328';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -272,6 +272,7 @@ function pintarResumen() {
   }
   html += tarjetaDeshacer();
   html += tarjetaEsperado(C.esperadoDelMes(datos.esperados, mes, datos.moneda, tasas, datos.esperadosMes), r.ingresos, tasas);
+  html += tarjetaProrrateado(movs, tasas);
   html += tarjetaIrAProyeccion();
 
   if (!hayMovs && !filas.length) {
@@ -399,6 +400,19 @@ function tocarFicha(id) {
   cuentasVerHasta = 30;
   pintarResumen();
   window.scrollTo(0, y);
+}
+
+/** Ingreso mensual prorrateado del año: lo real que ya entró más lo esperado, entre 12 (v0.42). Nada si no hay ingresos. */
+function tarjetaProrrateado(movs, tasas) {
+  const hoy = C.hoyISO();
+  const p = C.ingresoProrrateado(movs, datos.esperados, Number(hoy.slice(0, 4)), hoy, datos.moneda, tasas, datos.esperadosMes);
+  if (!p.total) return '';
+  return `
+    <div class="tarjeta">
+      <h2>Ingreso mensual del año</h2>
+      <div class="cifra">${esc(dinero(p.mensual))}</div>
+      <p class="explica">Lo que ya ha entrado este año (${esc(dinero(p.real))}) más lo que esperas que entre (${esc(dinero(p.esperado))}), repartido entre los 12 meses.${p.sinTasa ? ' Hay algo esperado en otra moneda que no suma porque aún no sé su tipo de cambio.' : ''}</p>
+    </div>`;
 }
 
 /** Esperado frente a real del mes, en el Resumen. Nada si no hay ingreso esperado ese mes. */
