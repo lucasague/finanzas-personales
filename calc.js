@@ -1193,17 +1193,16 @@ export function esperadoVsReal(movs, esperados, desde, base, tasas, esperadosMes
 }
 
 /**
- * Ingreso mensual prorrateado del año `año` (v0.42): lo que ya entró de verdad en los meses pasados, más lo esperado
+ * Ingreso mensual prorrateado del año que empieza en `desde` (v0.42): lo que ya entró de verdad en los meses pasados, más lo esperado
  * en los que faltan (en el mes en curso, lo mayor entre lo que ha entrado y lo esperado), dividido entre 12.
  * Recibe los movimientos ya pasados a la principal. { real, esperado, total, mensual, sinTasa }.
  */
-export function ingresoProrrateado(movs, esperados, año, hoy, base, tasas, esperadosMes = []) {
+export function ingresoProrrateado(movs, esperados, desde, hoy, base, tasas, esperadosMes = []) {
   const actual = claveMes(hoy);
   let real = 0;
   let esperado = 0;
   let sinTasa = 0;
-  for (let m = 1; m <= 12; m++) {
-    const clave = `${año}-${String(m).padStart(2, '0')}`;
+  for (const clave of mesesDelAño(desde)) {
     const r = totalesPorMes(movs, [clave])[0]?.ingresos || 0;
     if (clave < actual) { real += r; continue; }
     const e = esperadoDelMes(esperados, clave, base, tasas, esperadosMes);
