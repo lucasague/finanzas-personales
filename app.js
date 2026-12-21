@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'e00f1628d4';
+const BUILD = 'dbac9281ac';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2665,6 +2665,15 @@ function modeloPresupuesto() {
     return v ? `<span class="ingreso">+${esc(din(v))}</span>` : '—';
   });
   const monedas = proy ? proy.monedas : [];
+  // Juan (21/12/2026): se ve de dónde parte: este mes, lo que tiene hoy; después, lo que quedó el mes anterior.
+  for (const mo of monedas) {
+    filaPie(monedas.length > 1 ? `Empieza con (${mo})` : 'Empieza con', (k) => {
+      const m = proy.meses.find((x) => x.clave === k);
+      if (!m) return '—';
+      const c = m.filas[mo].inicio;
+      return `<span class="${c < 0 ? 'gasto' : ''}">${c < 0 ? '−' : ''}${esc(C.formatoMoneda(Math.abs(c), mo))}</span>`;
+    });
+  }
   for (const mo of monedas) {
     filaPie(monedas.length > 1 ? `Al cerrar (${mo})` : 'Al cerrar', (k) => {
       const m = proy.meses.find((x) => x.clave === k);
@@ -2717,7 +2726,7 @@ function pintarPresupuesto() {
     html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
   });
   html += `</tfoot></table></div>
-    <p class="explica">Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
+    <p class="explica">«Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
   $('#vista-presupuesto').innerHTML = html;
 }
 
