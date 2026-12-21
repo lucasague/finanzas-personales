@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'd1b83b69bb';
+const BUILD = 'cbcbc003c8';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -81,6 +81,9 @@ function añoDeHoy() {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dinero = (c) => C.formatoMoneda(c, datos.moneda);
+// Juan (21/12/2026): en proyección y presupuestos, sin decimales.
+const entero = (c, mon = datos.moneda) => C.formatoMoneda(C.aEntero(c), mon);
+const enteroEditable = (c) => C.importeEditable(C.aEntero(c));
 const nombreCorto = { MXN: 'pesos', CRC: 'colones', USD: 'dólares', EUR: 'euros' };
 // Movimientos pasados a la moneda principal (para sumar), con el original guardado aparte.
 const enBase = () => C.enMonedaBase(datos.movimientos, datos.moneda);
@@ -414,8 +417,8 @@ function tarjetaProrrateado(movs, tasas) {
   return `
     <div class="tarjeta">
       <h2>Ingreso mensual del año (${esc(C.nombreAño(añoDeHoy()))})</h2>
-      <div class="cifra">${esc(dinero(p.mensual))}</div>
-      <p class="explica">Lo que ya ha entrado este año (${esc(dinero(p.real))}) más lo que esperas que entre (${esc(dinero(p.esperado))}), repartido entre los 12 meses.${p.sinTasa ? ' Hay algo esperado en otra moneda que no suma porque aún no sé su tipo de cambio.' : ''}</p>
+      <div class="cifra">${esc(entero(p.mensual))}</div>
+      <p class="explica">Lo que ya ha entrado este año (${esc(entero(p.real))}) más lo que esperas que entre (${esc(entero(p.esperado))}), repartido entre los 12 meses.${p.sinTasa ? ' Hay algo esperado en otra moneda que no suma porque aún no sé su tipo de cambio.' : ''}</p>
     </div>`;
 }
 
@@ -462,10 +465,10 @@ function barrasCategorias(filas, padre = null) {
     let clase = '';
     let nota = '';
     if (f.presupuesto != null) {
-      if (f.restante < 0) { clase = 'pasado'; nota = `Te has pasado ${dinero(-f.restante)} de ${dinero(f.presupuesto)}`; }
+      if (f.restante < 0) { clase = 'pasado'; nota = `Te has pasado ${entero(-f.restante)} de ${entero(f.presupuesto)}`; }
       else {
         if (f.fraccion >= 0.8) clase = 'cerca';
-        nota = `Quedan ${dinero(f.restante)} de ${dinero(f.presupuesto)}`;
+        nota = `Quedan ${entero(f.restante)} de ${entero(f.presupuesto)}`;
       }
     }
     const conHijos = f.hijos && f.hijos.length > 0;
@@ -836,7 +839,7 @@ function pintarAjustes() {
     const n = c.tipo === 'gasto' && c.presupuestoMes ? Object.keys(c.presupuestoMes).length : 0;
     if (!c.presupuesto && !n) return '';
     const distintos = n ? `${n} ${n === 1 ? 'mes distinto' : 'meses distintos'}` : '';
-    return `<br><span class="detalle">${c.presupuesto ? `Presupuesto: ${esc(dinero(c.presupuesto))} al mes${n ? ` · ${distintos}` : ''}` : `Presupuesto solo en ${n === 1 ? 'un mes' : `${n} meses`}`}</span>`;
+    return `<br><span class="detalle">${c.presupuesto ? `Presupuesto: ${esc(entero(c.presupuesto))} al mes${n ? ` · ${distintos}` : ''}` : `Presupuesto solo en ${n === 1 ? 'un mes' : `${n} meses`}`}</span>`;
   };
   const suelta = (c) => sinColocar.has(c.id) && !c.archivada && !C.hijasDe(datos.categorias, c.id).length;
   // Las que tienen subcategorías llevan un › para abrirlas o cerrarlas; de entrada, cerradas (solo las principales).
@@ -2522,7 +2525,7 @@ function pintarProyeccion() {
   const manual = prev.modo === 'manual';
   const r = calcularProyeccion(mesesProy);
   const hoy = C.claveMes(C.hoyISO());
-  const cifra = (c, mon) => `${c < 0 ? '−' : ''}${C.formatoMoneda(Math.abs(c), mon)}`;
+  const cifra = (c, mon) => `${c < 0 ? '−' : ''}${entero(Math.abs(c), mon)}`;
   const saldos = saldosHoyPorMoneda();
   const hoyTxt = !Object.keys(saldos).length ? cifra(0, datos.moneda)
     : r.fuera ? cifra(r.meses[0].filas.USD.inicio, 'USD') : Object.entries(saldos).map(([mo, v]) => cifra(v, mo)).join(' + ');
@@ -2552,7 +2555,7 @@ function pintarProyeccion() {
     const mo = prev.moneda || datos.moneda;
     const n = Object.keys(prev.porMes || {}).length;
     const resumen = prev.habitual || n
-      ? `${prev.habitual ? `${esc(C.formatoMoneda(prev.habitual, mo))} al mes` : `En ${esc(enMon(mo))}`}${n ? ` · ${n} ${n === 1 ? 'mes distinto' : 'meses distintos'}` : ''}`
+      ? `${prev.habitual ? `${esc(entero(prev.habitual, mo))} al mes` : `En ${esc(enMon(mo))}`}${n ? ` · ${n} ${n === 1 ? 'mes distinto' : 'meses distintos'}` : ''}`
       : 'Aún no has puesto cuánto prevés gastar.';
     html += `<p class="explica">Lo que tú prevés gastar cada mes, todo junto.</p>
       <p class="subtitulo ${prev.habitual || n ? '' : 'gasto'}">${resumen}</p>
@@ -2640,7 +2643,7 @@ function modeloPresupuesto() {
   const ultimo = meses[meses.length - 1];
   const proy = ultimo >= actual ? calcularProyeccion(Math.max(1, Math.min(60, C.mesesEntre(actual, ultimo).length))) : null;
   const celdas = new Map();
-  const din = (c) => C.formatoMoneda(c, datos.moneda);
+  const din = (c) => entero(c);
   filas.forEach((f, i) => {
     for (const k of meses) {
       if (!f.editable && !f.sinSub && k >= actual) {
@@ -2671,7 +2674,7 @@ function modeloPresupuesto() {
       const m = proy.meses.find((x) => x.clave === k);
       if (!m) return '—';
       const c = m.filas[mo].inicio;
-      return `<span class="${c < 0 ? 'gasto' : ''}">${c < 0 ? '−' : ''}${esc(C.formatoMoneda(Math.abs(c), mo))}</span>`;
+      return `<span class="${c < 0 ? 'gasto' : ''}">${c < 0 ? '−' : ''}${esc(entero(Math.abs(c), mo))}</span>`;
     });
   }
   for (const mo of monedas) {
@@ -2679,7 +2682,7 @@ function modeloPresupuesto() {
       const m = proy.meses.find((x) => x.clave === k);
       if (!m) return '—';
       const c = m.filas[mo].cierre;
-      return `<span class="${c < 0 ? 'gasto' : ''}"><strong>${c < 0 ? '−' : ''}${esc(C.formatoMoneda(Math.abs(c), mo))}</strong></span>`;
+      return `<span class="${c < 0 ? 'gasto' : ''}"><strong>${c < 0 ? '−' : ''}${esc(entero(Math.abs(c), mo))}</strong></span>`;
     }, 'cierre');
   }
   return { filas, meses, actual, celdas, pie, desde, proy };
@@ -2687,7 +2690,7 @@ function modeloPresupuesto() {
 
 function pintarPresupuesto() {
   const m = modeloPresupuesto();
-  const din = (c) => C.formatoMoneda(c, datos.moneda);
+  const din = (c) => entero(c);
   const mesCorto = (k) => `${esc(C.nombreMes(k).slice(0, 3))} ${esc(k.slice(2, 4))}`;
   const cerrados = m.meses.filter((k) => k < m.actual).length;
   const manual = datos.prevision && datos.prevision.modo === 'manual';
@@ -2719,7 +2722,7 @@ function pintarPresupuesto() {
       if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
       if (f.editable) {
         const p = C.presupuestoDelMes(c, k);
-        html += `<td class="entrada">${k === m.actual && f.real[k] ? `<span class="gastado-mes">gastado ${esc(din(f.real[k]))}</span>` : ''}<input class="pres-in" inputmode="decimal" autocomplete="off" placeholder="—" data-cat="${esc(c.id)}" data-mes="${k}" value="${p ? esc(C.importeEditable(p)) : ''}"></td>`;
+        html += `<td class="entrada">${k === m.actual && f.real[k] ? `<span class="gastado-mes">gastado ${esc(din(f.real[k]))}</span>` : ''}<input class="pres-in" inputmode="decimal" autocomplete="off" placeholder="—" data-cat="${esc(c.id)}" data-mes="${k}" value="${p ? esc(enteroEditable(p)) : ''}"></td>`;
       } else html += `<td data-k="f${i}:${k}">${m.celdas.get(`f${i}:${k}`) || '—'}</td>`;
     }
     html += '</tr>';
@@ -2753,7 +2756,7 @@ function textoAnual(f, m) {
     const p = C.presupuestoDelMes(f.categoria, k);
     if (p) { total += p; hay = true; }
   }
-  return hay ? C.importeEditable(total) : '';
+  return hay ? enteroEditable(total) : '';
 }
 
 /** Escrito el presupuesto del año: se reparte entre los meses que quedan. */
@@ -2775,7 +2778,7 @@ function ponerAnual(inp) {
   for (const casilla of document.querySelectorAll('#vista-presupuesto .pres-in')) {
     if (casilla.dataset.cat !== c.id) continue;
     const p = C.presupuestoDelMes(c, casilla.dataset.mes);
-    casilla.value = p ? C.importeEditable(p) : '';
+    casilla.value = p ? enteroEditable(p) : '';
     casilla.classList.remove('mal');
   }
   actualizarTablaPresupuesto();

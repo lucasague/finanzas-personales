@@ -111,6 +111,11 @@ export function formatoMoneda(centimos, moneda = 'MXN') {
   }).format(centimos / 100);
 }
 
+/** Céntimos -> la unidad entera más cercana (en céntimos). Proyección y presupuestos van sin decimales (v0.48). */
+export function aEntero(centimos) {
+  return Math.sign(centimos) * Math.round(Math.abs(centimos) / 100) * 100 || 0;
+}
+
 /** Céntimos -> texto editable en el campo de importe ("1500" o "12.50"). */
 export function importeEditable(centimos) {
   return centimos % 100 === 0 ? String(centimos / 100) : (centimos / 100).toFixed(2);
@@ -1318,13 +1323,13 @@ export function ponerPresupuestoMes(porMes, habitual) {
 
 /**
  * Un presupuesto anual repartido entre los `n` meses que quedan: a `total` se le quita lo ya gastado en los meses
- * cerrados y el resto se divide a partes iguales (los céntimos sueltos, a los primeros). Nunca baja de cero.
+ * cerrados y el resto se divide a partes iguales en unidades enteras (lo que sobra, a los primeros). Nunca baja de cero.
  */
 export function repartirAnual(total, gastado, n) {
   if (!(n > 0)) return [];
-  const resto = Math.max(0, total - gastado);
+  const resto = Math.max(0, aEntero(total - gastado)) / 100;
   const base = Math.floor(resto / n);
-  return Array.from({ length: n }, (_, i) => base + (i < resto - base * n ? 1 : 0));
+  return Array.from({ length: n }, (_, i) => (base + (i < resto - base * n ? 1 : 0)) * 100);
 }
 
 /**
@@ -1402,7 +1407,7 @@ export function tablaPresupuesto(movs, categorias, meses, actual) {
     directo.set(m.categoria, mapa);
   }
   const cerrados = meses.filter((k) => k < actual);
-  const promedioDe = (real) => (cerrados.length ? Math.round(cerrados.reduce((t, k) => t + (real[k] || 0), 0) / cerrados.length) : null);
+  const promedioDe = (real) => (cerrados.length ? aEntero(cerrados.reduce((t, k) => t + (real[k] || 0), 0) / cerrados.length) : null);
   const salida = [];
   const sumar = (a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) r[k] = (r[k] || 0) + v; return r; };
   const fila = (c, nivel) => {
