@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '17359cd73a';
+const BUILD = '4cd208376c';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -34,7 +34,7 @@ let ultimoTipoEvento = 'evento';
 let editandoGuardados = false; // en la Compra, si se están quitando artículos guardados
 let cuentasSel = []; // en el Resumen, las cuentas tocadas en «Saldo de cada cuenta» (v0.31)
 let cuentasVerHasta = 30; // cuántos movimientos de esas cuentas se ven antes de «Ver más»
-const VISTAS = ['resumen', 'movimientos', 'historial', 'calendario', 'compra', 'ajustes', 'proyeccion'];
+const VISTAS = ['resumen', 'movimientos', 'historial', 'calendario', 'compra', 'ajustes', 'proyeccion', 'presupuesto'];
 let vistaPrevia = 'resumen'; // de dónde se llegó a la Proyección, para volver
 let mesesProy = 12; // cuántos meses enseña la Proyección
 
@@ -210,9 +210,9 @@ function pintar() {
   $('#nombre-mes').setAttribute('aria-label', porAño ? 'Volver al año actual' : 'Volver al mes actual');
   $('[data-accion="mes-anterior"]').setAttribute('aria-label', porAño ? `${unidad} anterior` : 'Mes anterior');
   $('[data-accion="mes-siguiente"]').setAttribute('aria-label', porAño ? `${unidad} siguiente` : 'Mes siguiente');
-  $('#selector-mes').style.visibility = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' ? 'hidden' : 'visible';
+  $('#selector-mes').style.visibility = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' || vista === 'presupuesto' ? 'hidden' : 'visible';
   $('#selector-mes').classList.toggle('anual', porAño);
-  $('.fab').hidden = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion';
+  $('.fab').hidden = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' || vista === 'presupuesto';
   $('.fab').setAttribute('aria-label', vista === 'calendario' ? 'Apuntar una fecha' : 'Apuntar un movimiento');
   for (const v of VISTAS) {
     $(`#vista-${v}`).hidden = v !== vista;
@@ -228,6 +228,7 @@ function pintar() {
   if (vista === 'compra') pintarCompra();
   if (vista === 'ajustes') pintarAjustes();
   if (vista === 'proyeccion') pintarProyeccion();
+  if (vista === 'presupuesto') pintarPresupuesto();
 }
 
 function pintarResumen() {
@@ -2498,6 +2499,11 @@ function tarjetaIrAProyeccion() {
         ? `Ojo: en ${esc(C.nombreMes(neg).toLowerCase())} te quedarías en negativo`
         : 'Cómo irá tu dinero los próximos meses'}</span></span>
       <span class="flecha" aria-hidden="true">›</span>
+    </button>
+    <button type="button" class="cat-edit" data-accion="ver-presupuesto">
+      <span class="emoji" aria-hidden="true">📊</span>
+      <span class="texto">Presupuestos mes a mes<br><span class="detalle">Lo gastado por subcategoría y lo que presupuestas</span></span>
+      <span class="flecha" aria-hidden="true">›</span>
     </button></div>`;
 }
 
@@ -2520,6 +2526,7 @@ function pintarProyeccion() {
       <h2>Proyección</h2>
       <p class="explica">Cuánto tendrías al cerrar cada mes: empieza con lo que tienes hoy en tus cuentas, suma lo que esperas ingresar y resta lo que prevés gastar. Cada moneda va por su lado, sin mezclarlas. Este mes solo cuenta lo que falta: lo esperado que aún no ha entrado y lo previsto que aún no has gastado.</p>
       <p class="subtitulo">Tienes hoy: <strong>${esc(hoyTxt)}</strong></p>
+      <button type="button" class="boton-linea" data-accion="ver-presupuesto">Ver la tabla de presupuestos mes a mes ›</button>
     </div>
     <div class="tarjeta">
       <h2>De dónde sale el gasto</h2>
@@ -2603,6 +2610,144 @@ function guardarPrevisto() {
   aviso('Gasto previsto guardado');
   pintar();
 }
+
+// ---------- Presupuestos mes a mes (v0.43) ----------
+// Una tabla: cada subcategoría con lo que se gastó cada mes, su promedio y, en los meses de hoy en adelante, una
+// casilla para poner el presupuesto. Debajo, cómo se mueve el dinero mes a mes con lo que se va poniendo.
+
+let añoPres = null; // primer mes del año que se ve en la tabla; null = el de hoy
+
+function modeloPresupuesto() {
+  const { movs, tasas } = enBase();
+  const actual = C.claveMes(C.hoyISO());
+  const desde = añoPres || añoDeHoy();
+  const meses = C.mesesDelAño(desde);
+  const filas = C.tablaPresupuesto(movs, datos.categorias, meses, actual);
+  const r = C.resumenAño(movs, desde);
+  const realDe = new Map(r.meses.map((f) => [f.clave, f]));
+  // La proyección empieza este mes: solo hay "al cerrar" de los meses de hoy en adelante.
+  const ultimo = meses[meses.length - 1];
+  const proy = ultimo >= actual ? calcularProyeccion(Math.max(1, Math.min(60, C.mesesEntre(actual, ultimo).length))) : null;
+  const celdas = new Map();
+  const din = (c) => C.formatoMoneda(c, datos.moneda);
+  filas.forEach((f, i) => {
+    for (const k of meses) {
+      if (!f.editable && !f.sinSub && k >= actual) {
+        const p = f.presupuesto[k];
+        celdas.set(`f${i}:${k}`, p ? `${f.manda[k] ? '<span title="Presupuesto propio de esta categoría">◆ </span>' : ''}${esc(din(p))}` : '—');
+      }
+    }
+  });
+  const pie = [];
+  const filaPie = (etiqueta, valor, clase = '') => {
+    pie.push({ etiqueta, clase });
+    meses.forEach((k) => celdas.set(`p${pie.length - 1}:${k}`, valor(k)));
+  };
+  filaPie('Gasto', (k) => {
+    const v = k < actual ? realDe.get(k)?.gastos || 0 : C.presupuestoTotalDelMes(datos.categorias, k);
+    return v ? `<span class="gasto">−${esc(din(v))}</span>` : '—';
+  });
+  const tasasT = tasas;
+  filaPie('Ingreso', (k) => {
+    const v = k < actual ? realDe.get(k)?.ingresos || 0
+      : Math.max(realDe.get(k)?.ingresos || 0, C.esperadoDelMes(datos.esperados, k, datos.moneda, tasasT, datos.esperadosMes).total);
+    return v ? `<span class="ingreso">+${esc(din(v))}</span>` : '—';
+  });
+  const monedas = proy ? proy.monedas : [];
+  for (const mo of monedas) {
+    filaPie(monedas.length > 1 ? `Al cerrar (${mo})` : 'Al cerrar', (k) => {
+      const m = proy.meses.find((x) => x.clave === k);
+      if (!m) return '—';
+      const c = m.filas[mo].cierre;
+      return `<span class="${c < 0 ? 'gasto' : ''}"><strong>${c < 0 ? '−' : ''}${esc(C.formatoMoneda(Math.abs(c), mo))}</strong></span>`;
+    }, 'cierre');
+  }
+  return { filas, meses, actual, celdas, pie, desde, proy };
+}
+
+function pintarPresupuesto() {
+  const m = modeloPresupuesto();
+  const din = (c) => C.formatoMoneda(c, datos.moneda);
+  const mesCorto = (k) => `${esc(C.nombreMes(k).slice(0, 3))} ${esc(k.slice(2, 4))}`;
+  const cerrados = m.meses.filter((k) => k < m.actual).length;
+  const manual = datos.prevision && datos.prevision.modo === 'manual';
+  let html = `<button type="button" class="boton-linea" data-accion="pres-volver">‹ Volver</button>
+    <div class="tarjeta">
+      <h2>Presupuestos mes a mes</h2>
+      <p class="explica">Cada fila es una subcategoría. Los meses que ya pasaron enseñan lo que gastaste; de este mes en adelante escribe en la casilla lo que quieres gastar. «Prom.» es el promedio de lo gastado en ${cerrados ? `los ${plural(cerrados, 'mes cerrado', 'meses cerrados')} de este año` : 'los meses cerrados (aún no hay ninguno en este año)'}: tócalo para copiarlo a los meses que quedan. Abajo ves cómo se mueve tu dinero. Todo va en ${esc(nombreCorto[datos.moneda] || datos.moneda)}.</p>
+      <div class="rejilla-cab">
+        <button type="button" class="icono" data-accion="pres-año" data-n="-1" aria-label="Año anterior">‹</button>
+        <span class="rejilla-año">${esc(C.nombreAño(m.desde))}</span>
+        <button type="button" class="icono" data-accion="pres-año" data-n="1" aria-label="Año siguiente">›</button>
+      </div>
+    </div>`;
+  if (manual) {
+    html += `<div class="tarjeta"><p class="explica">Ahora la Proyección usa el gasto que pusiste tú a mano, no estos presupuestos, así que «Al cerrar» no los sigue.</p>
+      <button type="button" class="boton-linea" data-accion="pres-usar">Usar estos presupuestos en la Proyección</button></div>`;
+  }
+  html += `<div class="tarjeta tabla-pres-caja"><div class="tabla-ancha"><table class="tabla-esperado tabla-pres">
+    <thead><tr><th class="col-nombre"></th><th>Prom.</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
+  m.filas.forEach((f, i) => {
+    const c = f.categoria;
+    const nombre = `${'<span class="sangria"></span>'.repeat(f.nivel)}${c.emoji ? `${esc(c.emoji)} ` : ''}${esc(c.nombre)}`;
+    html += `<tr class="${f.editable ? '' : 'cabecera-fila'}"><td class="col-nombre">${nombre}</td>
+      <td>${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
+    for (const k of m.meses) {
+      if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
+      if (f.editable) {
+        const p = C.presupuestoDelMes(c, k);
+        html += `<td class="entrada">${k === m.actual && f.real[k] ? `<span class="gastado-mes">gastado ${esc(din(f.real[k]))}</span>` : ''}<input class="pres-in" inputmode="decimal" autocomplete="off" placeholder="—" data-cat="${esc(c.id)}" data-mes="${k}" value="${p ? esc(C.importeEditable(p)) : ''}"></td>`;
+      } else html += `<td data-k="f${i}:${k}">${m.celdas.get(`f${i}:${k}`) || '—'}</td>`;
+    }
+    html += '</tr>';
+  });
+  html += `</tbody><tfoot>`;
+  m.pie.forEach((p, i) => {
+    html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
+  });
+  html += `</tfoot></table></div>
+    <p class="explica">Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. Si algo está en otra moneda, «Al cerrar» sale en una fila por moneda.</p></div>`;
+  $('#vista-presupuesto').innerHTML = html;
+}
+
+/** Tras escribir en una casilla: se rehacen solo las cifras que dependen de ella, sin tocar las casillas. */
+function actualizarTablaPresupuesto() {
+  const m = modeloPresupuesto();
+  for (const td of document.querySelectorAll('#vista-presupuesto [data-k]')) td.innerHTML = m.celdas.get(td.dataset.k) || '—';
+}
+
+function alEscribirPresupuesto(inp) {
+  const c = datos.categorias.find((x) => x.id === inp.dataset.cat);
+  if (!c) return false;
+  const txt = inp.value.trim();
+  const v = txt ? C.parseImporteOCero(txt) : null;
+  inp.classList.toggle('mal', txt !== '' && v == null);
+  if (txt !== '' && v == null) return false;
+  C.ponerPresupuestoDeMes(c, inp.dataset.mes, v);
+  return true;
+}
+
+function copiarPromedio(id) {
+  const m = modeloPresupuesto();
+  const f = m.filas.find((x) => x.categoria.id === id && x.editable);
+  const c = datos.categorias.find((x) => x.id === id);
+  if (!f || !c || !f.promedio) return;
+  for (const k of m.meses) if (k >= m.actual) C.ponerPresupuestoDeMes(c, k, f.promedio);
+  if (!guardar()) return;
+  const y = window.scrollY;
+  pintarPresupuesto();
+  window.scrollTo(0, y);
+  aviso(`Puesto el promedio en «${c.nombre}» de este mes en adelante`);
+}
+
+document.addEventListener('input', (e) => {
+  const inp = e.target.closest && e.target.closest('.pres-in');
+  if (inp && alEscribirPresupuesto(inp)) actualizarTablaPresupuesto();
+});
+document.addEventListener('change', (e) => {
+  const inp = e.target.closest && e.target.closest('.pres-in');
+  if (inp) guardar();
+});
 
 // ---------- Ingreso esperado ----------
 
@@ -3419,6 +3564,11 @@ document.addEventListener('click', (e) => {
     case 'rej-pegar': { const b = contRejilla(el.dataset.rejilla).querySelector('.rejilla-pegar'); b.hidden = false; b.querySelector('textarea').focus(); break; }
     case 'rej-rellenar': rellenarRejilla(el.dataset.rejilla); break;
     case 'ver-proyeccion': vistaPrevia = vista; vista = 'proyeccion'; pintar(); window.scrollTo(0, 0); break;
+    case 'ver-presupuesto': if (vista !== 'proyeccion') vistaPrevia = vista; vista = 'presupuesto'; añoPres = null; pintar(); window.scrollTo(0, 0); break;
+    case 'pres-volver': vista = vistaPrevia && vistaPrevia !== 'presupuesto' ? vistaPrevia : 'resumen'; pintar(); window.scrollTo(0, 0); break;
+    case 'pres-año': añoPres = C.moverMes(añoPres || añoDeHoy(), 12 * Number(el.dataset.n)); pintarPresupuesto(); break;
+    case 'pres-prom': copiarPromedio(el.dataset.cat); break;
+    case 'pres-usar': datos.prevision = { ...(datos.prevision || C.previsionInicial()), modo: 'presupuestos' }; guardar(); pintarPresupuesto(); break;
     case 'proy-volver': vista = vistaPrevia || 'resumen'; pintar(); window.scrollTo(0, 0); break;
     case 'poner-previsto': abrirPrevisto(); break;
     case 'cerrar': el.closest('dialog').close(); break;

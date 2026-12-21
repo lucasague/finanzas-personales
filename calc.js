@@ -1330,6 +1330,84 @@ export function presupuestoTotalDelMes(categorias, clave) {
   return ramasConPresupuesto(categorias, clave).reduce((t, r) => t + r.presupuesto, 0);
 }
 
+// ---------- Tabla de presupuestos mes a mes (v0.43) ----------
+
+/**
+ * Fija el presupuesto de la categoría `c` en el mes `clave` (céntimos; null = vacío). Lo que coincide con lo habitual
+ * no se guarda; vacío con un habitual puesto deja ese mes sin presupuesto (0). Cambia `c` en el sitio.
+ */
+export function ponerPresupuestoDeMes(c, clave, valor) {
+  const hab = Number.isInteger(c.presupuesto) && c.presupuesto > 0 ? c.presupuesto : 0;
+  const v = valor == null ? (hab ? 0 : null) : valor;
+  const mapa = { ...(c.presupuestoMes || {}) };
+  if (v == null || v === hab) delete mapa[clave];
+  else mapa[clave] = v;
+  if (Object.keys(mapa).length) c.presupuestoMes = mapa;
+  else delete c.presupuestoMes;
+}
+
+/**
+ * Las filas de la tabla de presupuestos: cada categoría de gasto con lo gastado en cada mes de `meses`, su
+ * presupuesto de cada mes y el promedio de lo gastado en los meses ya cerrados (anteriores a `actual`).
+ * Recibe los movimientos ya pasados a la moneda principal. Una categoría con subcategorías suma las suyas
+ * (o su propio presupuesto, si lo tiene ese mes: `manda`) y no se edita; lo gastado directamente en ella sale
+ * en una fila «Sin subcategoría». Devuelve [{ categoria, nivel, editable, real: {mes: c}, presupuesto: {mes: c|null},
+ * manda: {mes: true}, promedio, sinSub }].
+ */
+export function tablaPresupuesto(movs, categorias, meses, actual) {
+  const gastos = categorias.filter((c) => c.tipo === 'gasto');
+  const cats = normalizarArbol(gastos);
+  const original = new Map(gastos.map((c) => [c.id, c]));
+  const hijas = new Map();
+  for (const c of cats) {
+    if (!hijas.has(c.padre)) hijas.set(c.padre, []);
+    hijas.get(c.padre).push(c);
+  }
+  const directo = new Map();
+  const enVentana = new Set(meses);
+  for (const m of movs) {
+    if (m.tipo !== 'gasto') continue;
+    const k = claveMes(m.fecha);
+    if (!enVentana.has(k)) continue;
+    const mapa = directo.get(m.categoria) || {};
+    mapa[k] = (mapa[k] || 0) + m.importe;
+    directo.set(m.categoria, mapa);
+  }
+  const cerrados = meses.filter((k) => k < actual);
+  const promedioDe = (real) => (cerrados.length ? Math.round(cerrados.reduce((t, k) => t + (real[k] || 0), 0) / cerrados.length) : null);
+  const salida = [];
+  const sumar = (a, b) => { const r = { ...a }; for (const [k, v] of Object.entries(b)) r[k] = (r[k] || 0) + v; return r; };
+  const fila = (c, nivel) => {
+    const orig = original.get(c.id);
+    const hijos = (hijas.get(c.id) || []).map((h) => fila(h, nivel + 1));
+    const propioReal = directo.get(c.id) || {};
+    let real = { ...propioReal };
+    for (const h of hijos) real = sumar(real, h.real);
+    const presupuesto = {};
+    const manda = {};
+    for (const k of meses) {
+      const propio = presupuestoDelMes(orig, k);
+      if (hijos.length) {
+        const suma = hijos.reduce((t, h) => t + (h.presupuesto[k] || 0), 0);
+        if (propio != null) { presupuesto[k] = propio; manda[k] = true; } else presupuesto[k] = suma || null;
+      } else presupuesto[k] = propio;
+    }
+    const f = { categoria: orig, nivel, editable: !hijos.length, real, presupuesto, manda, promedio: promedioDe(real), idx: salida.length };
+    return { ...f, hijos, propioReal };
+  };
+  const aplanar = (f) => {
+    const { hijos, propioReal, ...resto } = f;
+    salida.push(resto);
+    for (const h of hijos) aplanar(h);
+    if (hijos.length && Object.keys(propioReal).length) {
+      salida.push({ categoria: { id: null, nombre: 'Sin subcategoría', emoji: '', tipo: 'gasto' }, nivel: f.nivel + 1, editable: false, real: propioReal, presupuesto: {}, manda: {}, promedio: promedioDe(propioReal), sinSub: true });
+    }
+  };
+  const todas = (hijas.get(null) || []).map((c) => fila(c, 0));
+  for (const f of todas) aplanar(f);
+  return salida.filter((f) => !f.categoria.archivada || Object.keys(f.real).length || meses.some((k) => f.presupuesto[k]));
+}
+
 // ---------- Proyección (v0.40) ----------
 // Cuánto dinero habrá al cerrar cada mes: lo de hoy + lo esperado − lo que se prevé gastar, encadenando un mes con
 // el siguiente y cada moneda por su lado. El gasto previsto sale de la suma de los presupuestos o de lo que la

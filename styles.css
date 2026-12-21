@@ -541,3 +541,19 @@ button.cat-fila { display: block; width: 100%; background: none; border: 0; padd
 .tabla-proy tr.neg td.cierre { color: var(--gasto); }
 .aviso-negativo { border-left: 4px solid var(--gasto); }
 .aviso-negativo h2 { color: var(--gasto); }
+
+/* Presupuestos mes a mes (v0.43) */
+.tabla-pres-caja { padding-left: 0; padding-right: 0; }
+.tabla-ancha { overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 0 8px; }
+.tabla-pres { min-width: max-content; }
+.tabla-pres th, .tabla-pres td { padding-left: 8px; }
+.tabla-pres .col-nombre { position: sticky; left: 0; background: var(--superficie); text-align: left; min-width: 7.5rem; max-width: 9rem; white-space: normal; z-index: 1; }
+.tabla-pres .sangria { display: inline-block; width: 12px; }
+.tabla-pres td.pasado, .tabla-pres th.pasado { color: var(--texto-suave); }
+.tabla-pres tr.cabecera-fila td { font-weight: 700; background: color-mix(in srgb, var(--texto-suave) 8%, transparent); }
+.tabla-pres tr.cabecera-fila td.col-nombre { background: var(--superficie); }
+.tabla-pres tfoot tr.cierre td { background: color-mix(in srgb, var(--texto-suave) 8%, transparent); }
+.tabla-pres .pres-in { width: 5.5rem; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--borde); background: var(--superficie-2); font: inherit; text-align: right; color: inherit; }
+.tabla-pres .pres-in.mal { border-color: var(--gasto); }
+.tabla-pres .gastado-mes { display: block; font-size: .7rem; color: var(--texto-suave); }
+.tabla-pres button.prom { font: inherit; background: none; border: 0; padding: 2px 4px; color: var(--acento, inherit); text-decoration: underline dotted; cursor: pointer; }
