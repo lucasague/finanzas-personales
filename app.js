@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '432c3ea684';
+const BUILD = 'e39f515535';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -246,12 +246,21 @@ function pintarResumen() {
       texto: [...tot].map(([mon, t]) => `${t < 0 ? '−' : ''}${C.formatoMoneda(Math.abs(t), mon)}`).join(' + '),
       neg: tot.size === 1 && [...tot.values()][0] < 0,
     };
+    // Con más de una moneda, el total junto en dólares (v0.41).
+    if (tot.size > 1) {
+      const sd = C.sumaEnDolares(saldosHoy, C.tasasDeTodo(datos.movimientos, datos.transferencias), C.claveMes(C.hoyISO()));
+      const sinTasa = [...new Set(sd.fuera.map((f) => C.MONEDAS[f.moneda]?.nombre.toLowerCase() || f.moneda))];
+      dineroHoy.usd = `${sd.total < 0 ? '−' : ''}${C.formatoMoneda(Math.abs(sd.total), 'USD')}`;
+      dineroHoy.usdNeg = sd.total < 0;
+      dineroHoy.sinTasa = sinTasa;
+    }
   }
 
   let html = `
     <div class="tarjeta saldo">
       <div class="etiqueta">${dineroHoy ? 'Tienes hoy' : 'Te queda este mes'}</div>
       <div class="cifra ${(dineroHoy ? dineroHoy.neg : r.saldo < 0) ? 'negativo' : ''}">${esc(dineroHoy ? dineroHoy.texto : dinero(r.saldo))}</div>
+      ${dineroHoy && dineroHoy.usd ? `<p class="fichas-suma">Todo junto en dólares: <strong class="${dineroHoy.usdNeg ? 'gasto' : ''}">≈ ${esc(dineroHoy.usd)}</strong></p>${dineroHoy.sinTasa.length ? `<p class="subtitulo">Sin contar ${esc(listaY(dineroHoy.sinTasa))}: aún no sé el tipo de cambio a dólar.</p>` : ''}` : ''}
       ${dineroHoy ? `<p class="subtitulo">${saldosHoy.some((f) => f.cuenta.id !== null) ? 'Lo que hay ahora en todas tus cuentas' : 'Todo lo que has apuntado hasta hoy'}. Este mes: te queda ${esc(dinero(r.saldo))}</p>` : ''}
       <div class="totales">
         <div><span class="t-etq">Ingresos</span><span class="t-val ingreso">${esc(dinero(r.ingresos))}</span></div>
