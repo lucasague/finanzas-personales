@@ -557,3 +557,17 @@ button.cat-fila { display: block; width: 100%; background: none; border: 0; padd
 .tabla-pres .pres-in.mal { border-color: var(--gasto); }
 .tabla-pres .gastado-mes { display: block; font-size: .7rem; color: var(--texto-suave); }
 .tabla-pres button.prom { font: inherit; background: none; border: 0; padding: 2px 4px; color: var(--acento, inherit); text-decoration: underline dotted; cursor: pointer; }
+
+/* Tabla a toda la hoja, con el título de los meses y la columna Prom. fijos (v0.44) */
+main:has(#vista-presupuesto:not([hidden])) { max-width: none; padding-left: 6px; padding-right: 6px; }
+.tabla-pres-caja { padding-top: 8px; }
+.tabla-pres-caja .tabla-ancha { overflow: auto; max-height: calc(100vh - 130px); max-height: calc(100dvh - 130px); padding: 0; }
+.tabla-pres { width: max-content; min-width: 100%; }
+.tabla-pres thead th { position: sticky; top: 0; z-index: 2; background: var(--superficie); padding-top: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--borde); }
+.tabla-pres .col-nombre { box-sizing: border-box; width: 8.5rem; min-width: 8.5rem; max-width: 8.5rem; }
+.tabla-pres .col-prom { position: sticky; left: 8.5rem; z-index: 1; box-sizing: border-box; min-width: 5.5rem; background-color: var(--superficie); box-shadow: 1px 0 0 var(--borde); }
+.tabla-pres tr.cabecera-fila td.col-prom, .tabla-pres tfoot tr.cierre td.col-prom { background-image: linear-gradient(color-mix(in srgb, var(--texto-suave) 8%, transparent), color-mix(in srgb, var(--texto-suave) 8%, transparent)); }
+.tabla-pres tfoot tr.cierre td.col-nombre { background-image: linear-gradient(color-mix(in srgb, var(--texto-suave) 8%, transparent), color-mix(in srgb, var(--texto-suave) 8%, transparent)); }
+.tabla-pres thead th.col-nombre, .tabla-pres thead th.col-prom { z-index: 3; }
+.tabla-pres tfoot td { position: static; }
+.tabla-pres tfoot td.col-nombre, .tabla-pres tfoot td.col-prom { position: sticky; }

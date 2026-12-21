@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '882281d2c0';
+const BUILD = '9d0b06e4d5';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2689,12 +2689,12 @@ function pintarPresupuesto() {
       <button type="button" class="boton-linea" data-accion="pres-usar">Usar estos presupuestos en la Proyección</button></div>`;
   }
   html += `<div class="tarjeta tabla-pres-caja"><div class="tabla-ancha"><table class="tabla-esperado tabla-pres">
-    <thead><tr><th class="col-nombre"></th><th>Prom.</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
+    <thead><tr><th class="col-nombre"></th><th class="col-prom">Prom.</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
   m.filas.forEach((f, i) => {
     const c = f.categoria;
     const nombre = `${'<span class="sangria"></span>'.repeat(f.nivel)}${c.emoji ? `${esc(c.emoji)} ` : ''}${esc(c.nombre)}`;
     html += `<tr class="${f.editable ? '' : 'cabecera-fila'}"><td class="col-nombre">${nombre}</td>
-      <td>${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
+      <td class="col-prom">${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
     for (const k of m.meses) {
       if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
       if (f.editable) {
@@ -2706,7 +2706,7 @@ function pintarPresupuesto() {
   });
   html += `</tbody><tfoot>`;
   m.pie.forEach((p, i) => {
-    html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
+    html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
   });
   html += `</tfoot></table></div>
     <p class="explica">Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. Si algo está en otra moneda, «Al cerrar» sale en una fila por moneda.</p></div>`;
