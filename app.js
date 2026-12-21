@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'cbcbc003c8';
+const BUILD = 'f0bf905b89';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2688,6 +2688,10 @@ function modeloPresupuesto() {
   return { filas, meses, actual, celdas, pie, desde, proy };
 }
 
+// Juan (21/12/2026): se pueden ocultar las subcategorías y ver solo los totales por categoría (v0.49).
+const CLAVE_SOLO_CAT = 'finanzas-pres-solo-categorias';
+let soloCategorias = (() => { try { return localStorage.getItem(CLAVE_SOLO_CAT) === '1'; } catch (e) { return false; } })();
+
 function pintarPresupuesto() {
   const m = modeloPresupuesto();
   const din = (c) => entero(c);
@@ -2703,6 +2707,7 @@ function pintarPresupuesto() {
         <span class="rejilla-año">${esc(C.nombreAño(m.desde))}</span>
         <button type="button" class="icono" data-accion="pres-año" data-n="1" aria-label="Año siguiente">›</button>
       </div>
+      <button type="button" class="boton-linea" data-accion="pres-subs">${soloCategorias ? 'Mostrar subcategorías' : 'Ocultar subcategorías'}</button>
     </div>`;
   if (manual) {
     html += `<div class="tarjeta"><p class="explica">Ahora la Proyección usa el gasto que pusiste tú a mano, no estos presupuestos, así que «Al cerrar» no los sigue.</p>
@@ -2711,13 +2716,14 @@ function pintarPresupuesto() {
   html += `<div class="tarjeta tabla-pres-caja"><div class="tabla-ancha"><table class="tabla-esperado tabla-pres">
     <thead><tr><th class="col-nombre"></th><th class="col-prom">Prom.</th><th>Año</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
   m.filas.forEach((f, i) => {
+    if (soloCategorias && f.nivel > 0) return;
     const c = f.categoria;
     const nombre = `${'<span class="sangria"></span>'.repeat(f.nivel)}${c.emoji ? `${esc(c.emoji)} ` : ''}${esc(c.nombre)}`;
     html += `<tr class="${f.editable ? '' : 'cabecera-fila'}"><td class="col-nombre">${nombre}</td>
       <td class="col-prom">${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
     html += f.editable && m.meses.some((k) => k >= m.actual)
       ? `<td class="entrada"><input class="pres-anual" inputmode="decimal" autocomplete="off" placeholder="—" aria-label="Presupuesto del año" data-cat="${esc(c.id)}" value="${esc(textoAnual(f, m))}"></td>`
-      : '<td>—</td>';
+      : `<td>${soloCategorias && !f.editable ? esc(totalAño(f, m)) : '—'}</td>`;
     for (const k of m.meses) {
       if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
       if (f.editable) {
@@ -2757,6 +2763,12 @@ function textoAnual(f, m) {
     if (p) { total += p; hay = true; }
   }
   return hay ? enteroEditable(total) : '';
+}
+
+// El total del año de una categoría con subcategorías, para verlo con ellas ocultas.
+function totalAño(f, m) {
+  if (!m.meses.some((k) => k >= m.actual && f.presupuesto[k])) return '—';
+  return entero(m.meses.reduce((t, k) => t + ((k < m.actual ? f.real[k] : f.presupuesto[k]) || 0), 0));
 }
 
 /** Escrito el presupuesto del año: se reparte entre los meses que quedan. */
@@ -3639,6 +3651,7 @@ document.addEventListener('click', (e) => {
     case 'pres-volver': vista = vistaPrevia && vistaPrevia !== 'presupuesto' ? vistaPrevia : 'resumen'; pintar(); window.scrollTo(0, 0); break;
     case 'pres-año': añoPres = C.moverMes(añoPres || añoDeHoy(), 12 * Number(el.dataset.n)); pintarPresupuesto(); break;
     case 'pres-prom': copiarPromedio(el.dataset.cat); break;
+    case 'pres-subs': soloCategorias = !soloCategorias; try { localStorage.setItem(CLAVE_SOLO_CAT, soloCategorias ? '1' : '0'); } catch (e) { /* solo se recuerda mientras está abierta */ } pintarPresupuesto(); break;
     case 'pres-usar': datos.prevision = { ...(datos.prevision || C.previsionInicial()), modo: 'presupuestos' }; guardar(); pintarPresupuesto(); break;
     case 'proy-volver': vista = vistaPrevia || 'resumen'; pintar(); window.scrollTo(0, 0); break;
     case 'poner-previsto': abrirPrevisto(); break;
