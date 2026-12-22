@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '058f42a7dc';
+const BUILD = '20a24147de';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2648,6 +2648,8 @@ function modeloPresupuesto() {
   const celdas = new Map();
   const din = (c) => entero(c);
   filas.forEach((f, i) => {
+    // Juan (22/12/2026): en cada categoría, el total del año y su promedio al mes según los presupuestos (v0.52).
+    if (!f.editable) celdas.set(`a${i}`, celdaAño(f, { meses, actual }));
     for (const k of meses) {
       if (!f.editable && !f.sinSub && k >= actual) {
         const p = f.presupuesto[k];
@@ -2764,7 +2766,7 @@ function pintarPresupuesto() {
       <td class="col-prom">${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
     html += f.editable && m.meses.some((k) => k >= m.actual)
       ? `<td class="entrada"><input class="pres-anual" inputmode="decimal" autocomplete="off" placeholder="—" aria-label="Presupuesto del año" data-cat="${esc(c.id)}" value="${esc(textoAnual(f, m))}"></td>`
-      : `<td>${plegada && !f.editable ? esc(totalAño(f, m)) : '—'}</td>`;
+      : f.editable ? '<td>—</td>' : `<td data-k="a${i}">${m.celdas.get(`a${i}`)}</td>`;
     for (const k of m.meses) {
       if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
       if (f.editable) {
@@ -2779,7 +2781,7 @@ function pintarPresupuesto() {
     html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td><td></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
   });
   html += `</tfoot></table></div>
-    <p class="explica">En «Año» puedes escribir el presupuesto de todo el año: se quita lo ya gastado en los meses cerrados y el resto se reparte entre los que quedan. «Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
+    <p class="explica">En cada categoría, «Año» enseña el total del año y debajo el promedio al mes (lo gastado más lo presupuestado). En una subcategoría puedes escribir ahí el presupuesto de todo el año: se quita lo ya gastado en los meses cerrados y el resto se reparte entre los que quedan. «Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
   $('#vista-presupuesto').innerHTML = html;
 }
 
@@ -2806,10 +2808,11 @@ function textoAnual(f, m) {
   return hay ? enteroEditable(total) : '';
 }
 
-// El total del año de una categoría con subcategorías, para verlo con ellas ocultas.
-function totalAño(f, m) {
+// El total del año de una categoría con subcategorías y, debajo, su promedio al mes (lo gastado más lo presupuestado).
+function celdaAño(f, m) {
   if (!m.meses.some((k) => k >= m.actual && f.presupuesto[k])) return '—';
-  return entero(m.meses.reduce((t, k) => t + ((k < m.actual ? f.real[k] : f.presupuesto[k]) || 0), 0));
+  const total = m.meses.reduce((t, k) => t + ((k < m.actual ? f.real[k] : f.presupuesto[k]) || 0), 0);
+  return `<strong>${esc(entero(total))}</strong><span class="prom-año">${esc(entero(Math.round(total / m.meses.length)))} al mes</span>`;
 }
 
 /** Escrito el presupuesto del año: se reparte entre los meses que quedan. */

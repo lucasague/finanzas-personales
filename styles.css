@@ -556,6 +556,7 @@ button.cat-fila { display: block; width: 100%; background: none; border: 0; padd
 .tabla-pres .pres-in, .tabla-pres .pres-anual { width: 5.5rem; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--borde); background: var(--superficie-2); font: inherit; text-align: right; color: inherit; }
 .tabla-pres .pres-in.mal, .tabla-pres .pres-anual.mal { border-color: var(--gasto); }
 .tabla-pres .gastado-mes { display: block; font-size: .7rem; color: var(--texto-suave); }
+.tabla-pres .prom-año { display: block; font-size: .7rem; font-weight: 400; color: var(--texto-suave); white-space: nowrap; }
 .tabla-pres button.prom { font: inherit; background: none; border: 0; padding: 2px 4px; color: var(--acento, inherit); text-decoration: underline dotted; cursor: pointer; }
 
 /* Tabla a toda la hoja, con el título de los meses y la columna Prom. fijos (v0.44) */
