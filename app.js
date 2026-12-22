@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '36e2cfbdc4';
+const BUILD = '058f42a7dc';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -805,14 +805,17 @@ function tablaEsperadoReal(titulo, meses, hoy, moneda, explica) {
     filas += `<tr class="${futuro ? 'futuro' : ''}"><td>${mesCorto(f.clave)}</td><td>${esc(din(f.esperado))}${f.sinTasa ? '*' : ''}</td><td>${futuro ? '' : esc(din(f.real))}</td><td>${futuro ? '' : conSigno(f.diferencia)}</td></tr>`;
   }
   const hayTasa = r.meses.some((f) => f.sinTasa);
+  const todo = C.totalesDelPeriodo(meses, hoy);
+  const cual = rango ? 'periodo' : 'año';
   return `<div class="tarjeta"><h2>${esc(titulo)}</h2>
     <p class="explica">${esc(explica)}</p>
     <table class="tabla-esperado">
       <thead><tr><th></th><th>Esperado</th><th>Real</th><th>Diferencia</th></tr></thead>
       <tbody>${filas}</tbody>
-      <tfoot><tr><td>Total</td><td>${esc(din(tEsp))}</td><td>${esc(din(tReal))}</td><td>${conSigno(tReal - tEsp)}</td></tr></tfoot>
+      <tfoot><tr><td>Hasta hoy</td><td>${esc(din(tEsp))}</td><td>${esc(din(tReal))}</td><td>${conSigno(tReal - tEsp)}</td></tr>
+      <tr><td>Todo el ${cual}</td><td>${esc(din(todo.esperado))}</td><td>${esc(din(todo.conPendiente))}</td><td>${conSigno(todo.conPendiente - todo.esperado)}</td></tr></tfoot>
     </table>
-    <p class="explica">El total cuenta solo los meses que ya pasaron o están en curso y tienen algo esperado.${hayTasa ? ' * Hay algo en otra moneda que no suma porque aún no sé su tipo de cambio.' : ''}</p>
+    <p class="explica">«Hasta hoy» cuenta solo los meses que ya pasaron o están en curso y tienen algo esperado. «Todo el ${cual}»: en Esperado, lo de todos los meses; en Real, lo que ya entró más lo esperado de los meses que no han pasado.${hayTasa ? ' * Hay algo en otra moneda que no suma porque aún no sé su tipo de cambio.' : ''}</p>
   </div>`;
 }
 

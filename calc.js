@@ -1215,6 +1215,21 @@ export function esperadoVsReal(movs, esperados, desde, base, tasas, esperadosMes
 }
 
 /**
+ * Totales de todo el periodo de una tabla de esperado y real (v0.51): lo esperado de todos sus meses, y lo que
+ * de verdad entró en los meses pasados más lo esperado en los que no han pasado (en el mes en curso, lo mayor
+ * entre lo que ha entrado y lo esperado, como en el prorrateado). `meses` = [{ clave, esperado, real }].
+ */
+export function totalesDelPeriodo(meses, actual) {
+  let esperado = 0;
+  let conPendiente = 0;
+  for (const f of meses) {
+    esperado += f.esperado;
+    conPendiente += f.clave < actual ? f.real : Math.max(f.real, f.esperado);
+  }
+  return { esperado, conPendiente };
+}
+
+/**
  * Ingreso mensual prorrateado del año que empieza en `desde` (v0.42): lo que ya entró de verdad en los meses pasados, más lo esperado
  * en los que faltan (en el mes en curso, lo mayor entre lo que ha entrado y lo esperado), dividido entre 12.
  * Recibe los movimientos ya pasados a la principal. { real, esperado, total, mensual, sinTasa }.
