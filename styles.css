@@ -571,3 +571,4 @@ main:has(#vista-presupuesto:not([hidden])) { max-width: none; padding-left: 6px;
 .tabla-pres thead th.col-nombre, .tabla-pres thead th.col-prom { z-index: 3; }
 .tabla-pres tfoot td { position: static; }
 .tabla-pres tfoot td.col-nombre, .tabla-pres tfoot td.col-prom { position: sticky; }
+.tabla-pres .col-nombre .plegar { width: 28px; min-height: 36px; margin: -6px 0; font-size: 1.3rem; cursor: pointer; }

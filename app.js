@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'f0bf905b89';
+const BUILD = '36e2cfbdc4';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2689,8 +2689,37 @@ function modeloPresupuesto() {
 }
 
 // Juan (21/12/2026): se pueden ocultar las subcategorías y ver solo los totales por categoría (v0.49).
-const CLAVE_SOLO_CAT = 'finanzas-pres-solo-categorias';
-let soloCategorias = (() => { try { return localStorage.getItem(CLAVE_SOLO_CAT) === '1'; } catch (e) { return false; } })();
+// Juan (22/12/2026): también una por una, con el › de cada categoría (v0.50).
+const CLAVE_SOLO_CAT = 'finanzas-pres-solo-categorias'; // v0.49: todas ocultas
+const CLAVE_PLEGADAS = 'finanzas-pres-plegadas';
+let presPlegadas = null; // ids con las subcategorías ocultas; null = aún sin leer
+
+/** Las filas que tienen algo debajo (las que se pueden plegar). */
+const idsConHijas = (filas) => filas.filter((f, i) => filas[i + 1]?.nivel > f.nivel).map((f) => f.categoria.id);
+
+function plegadasPres(filas) {
+  if (!presPlegadas) {
+    try {
+      const guardado = JSON.parse(localStorage.getItem(CLAVE_PLEGADAS) || 'null');
+      presPlegadas = new Set(Array.isArray(guardado) ? guardado : localStorage.getItem(CLAVE_SOLO_CAT) === '1' ? idsConHijas(filas) : []);
+    } catch (e) { presPlegadas = new Set(); }
+  }
+  return presPlegadas;
+}
+
+function guardarPlegadasPres() {
+  try { localStorage.setItem(CLAVE_PLEGADAS, JSON.stringify([...presPlegadas])); } catch (e) { /* solo se recuerda mientras está abierta */ }
+}
+
+/** Repinta la tabla sin que se mueva de donde se estaba mirando. */
+function repintarPresupuestoEnSitio() {
+  const antes = document.querySelector('#vista-presupuesto .tabla-ancha');
+  const x = antes?.scrollLeft || 0;
+  const y = antes?.scrollTop || 0;
+  pintarPresupuesto();
+  const despues = document.querySelector('#vista-presupuesto .tabla-ancha');
+  if (despues) { despues.scrollLeft = x; despues.scrollTop = y; }
+}
 
 function pintarPresupuesto() {
   const m = modeloPresupuesto();
@@ -2698,16 +2727,19 @@ function pintarPresupuesto() {
   const mesCorto = (k) => `${esc(C.nombreMes(k).slice(0, 3))} ${esc(k.slice(2, 4))}`;
   const cerrados = m.meses.filter((k) => k < m.actual).length;
   const manual = datos.prevision && datos.prevision.modo === 'manual';
+  const plegadas = plegadasPres(m.filas);
+  const conHijas = new Set(idsConHijas(m.filas));
+  const todasPlegadas = conHijas.size > 0 && [...conHijas].every((id) => plegadas.has(id));
   let html = `<button type="button" class="boton-linea" data-accion="pres-volver">‹ Volver</button>
     <div class="tarjeta">
       <h2>Presupuestos mes a mes</h2>
-      <p class="explica">Cada fila es una subcategoría. Los meses que ya pasaron enseñan lo que gastaste; de este mes en adelante escribe en la casilla lo que quieres gastar. «Prom.» es el promedio de lo gastado en ${cerrados ? `los ${plural(cerrados, 'mes cerrado', 'meses cerrados')} de este año` : 'los meses cerrados (aún no hay ninguno en este año)'}: tócalo para copiarlo a los meses que quedan. Abajo ves cómo se mueve tu dinero. Todo va en ${esc(nombreCorto[datos.moneda] || datos.moneda)}.</p>
+      <p class="explica">Cada fila es una subcategoría. Los meses que ya pasaron enseñan lo que gastaste; de este mes en adelante escribe en la casilla lo que quieres gastar. «Prom.» es el promedio de lo gastado en ${cerrados ? `los ${plural(cerrados, 'mes cerrado', 'meses cerrados')} de este año` : 'los meses cerrados (aún no hay ninguno en este año)'}: tócalo para copiarlo a los meses que quedan. Toca el › de una categoría para ocultar o ver sus subcategorías. Abajo ves cómo se mueve tu dinero. Todo va en ${esc(nombreCorto[datos.moneda] || datos.moneda)}.</p>
       <div class="rejilla-cab">
         <button type="button" class="icono" data-accion="pres-año" data-n="-1" aria-label="Año anterior">‹</button>
         <span class="rejilla-año">${esc(C.nombreAño(m.desde))}</span>
         <button type="button" class="icono" data-accion="pres-año" data-n="1" aria-label="Año siguiente">›</button>
       </div>
-      <button type="button" class="boton-linea" data-accion="pres-subs">${soloCategorias ? 'Mostrar subcategorías' : 'Ocultar subcategorías'}</button>
+      <button type="button" class="boton-linea" data-accion="pres-subs">${todasPlegadas ? 'Mostrar subcategorías' : 'Ocultar subcategorías'}</button>
     </div>`;
   if (manual) {
     html += `<div class="tarjeta"><p class="explica">Ahora la Proyección usa el gasto que pusiste tú a mano, no estos presupuestos, así que «Al cerrar» no los sigue.</p>
@@ -2715,15 +2747,21 @@ function pintarPresupuesto() {
   }
   html += `<div class="tarjeta tabla-pres-caja"><div class="tabla-ancha"><table class="tabla-esperado tabla-pres">
     <thead><tr><th class="col-nombre"></th><th class="col-prom">Prom.</th><th>Año</th>${m.meses.map((k) => `<th class="${k < m.actual ? 'pasado' : ''}">${mesCorto(k)}</th>`).join('')}</tr></thead><tbody>`;
+  let nivelPlegado = Infinity; // por debajo de este nivel no se pinta
   m.filas.forEach((f, i) => {
-    if (soloCategorias && f.nivel > 0) return;
+    if (f.nivel > nivelPlegado) return;
     const c = f.categoria;
-    const nombre = `${'<span class="sangria"></span>'.repeat(f.nivel)}${c.emoji ? `${esc(c.emoji)} ` : ''}${esc(c.nombre)}`;
+    const plegada = conHijas.has(c.id) && plegadas.has(c.id);
+    nivelPlegado = plegada ? f.nivel : Infinity;
+    const flecha = conHijas.has(c.id)
+      ? `<button type="button" class="plegar${plegada ? '' : ' abierta'}" data-accion="pres-plegar" data-cat="${esc(c.id)}" aria-expanded="${!plegada}" aria-label="Subcategorías de ${esc(c.nombre)}">›</button>`
+      : '';
+    const nombre = `${'<span class="sangria"></span>'.repeat(f.nivel)}${flecha}${c.emoji ? `${esc(c.emoji)} ` : ''}${esc(c.nombre)}`;
     html += `<tr class="${f.editable ? '' : 'cabecera-fila'}"><td class="col-nombre">${nombre}</td>
       <td class="col-prom">${f.promedio ? (f.editable ? `<button type="button" class="prom" data-accion="pres-prom" data-cat="${esc(c.id)}">${esc(din(f.promedio))}</button>` : esc(din(f.promedio))) : '—'}</td>`;
     html += f.editable && m.meses.some((k) => k >= m.actual)
       ? `<td class="entrada"><input class="pres-anual" inputmode="decimal" autocomplete="off" placeholder="—" aria-label="Presupuesto del año" data-cat="${esc(c.id)}" value="${esc(textoAnual(f, m))}"></td>`
-      : `<td>${soloCategorias && !f.editable ? esc(totalAño(f, m)) : '—'}</td>`;
+      : `<td>${plegada && !f.editable ? esc(totalAño(f, m)) : '—'}</td>`;
     for (const k of m.meses) {
       if (k < m.actual) { html += `<td class="pasado">${f.real[k] ? esc(din(f.real[k])) : '—'}</td>`; continue; }
       if (f.editable) {
@@ -3651,7 +3689,23 @@ document.addEventListener('click', (e) => {
     case 'pres-volver': vista = vistaPrevia && vistaPrevia !== 'presupuesto' ? vistaPrevia : 'resumen'; pintar(); window.scrollTo(0, 0); break;
     case 'pres-año': añoPres = C.moverMes(añoPres || añoDeHoy(), 12 * Number(el.dataset.n)); pintarPresupuesto(); break;
     case 'pres-prom': copiarPromedio(el.dataset.cat); break;
-    case 'pres-subs': soloCategorias = !soloCategorias; try { localStorage.setItem(CLAVE_SOLO_CAT, soloCategorias ? '1' : '0'); } catch (e) { /* solo se recuerda mientras está abierta */ } pintarPresupuesto(); break;
+    case 'pres-subs': {
+      const { filas } = modeloPresupuesto();
+      const plegadas = plegadasPres(filas);
+      const todas = idsConHijas(filas);
+      presPlegadas = new Set(todas.every((id) => plegadas.has(id)) ? [] : todas);
+      guardarPlegadasPres();
+      pintarPresupuesto();
+      break;
+    }
+    case 'pres-plegar': {
+      const plegadas = plegadasPres(modeloPresupuesto().filas);
+      const id = el.dataset.cat;
+      if (plegadas.has(id)) plegadas.delete(id); else plegadas.add(id);
+      guardarPlegadasPres();
+      repintarPresupuestoEnSitio();
+      break;
+    }
     case 'pres-usar': datos.prevision = { ...(datos.prevision || C.previsionInicial()), modo: 'presupuestos' }; guardar(); pintarPresupuesto(); break;
     case 'proy-volver': vista = vistaPrevia || 'resumen'; pintar(); window.scrollTo(0, 0); break;
     case 'poner-previsto': abrirPrevisto(); break;
