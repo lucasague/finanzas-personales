@@ -1378,6 +1378,28 @@ export function presupuestoTotalDelMes(categorias, clave) {
   return ramasConPresupuesto(categorias, clave).reduce((t, r) => t + r.presupuesto, 0);
 }
 
+/**
+ * Gasto del mes en curso: por cada rama con presupuesto, lo mayor entre lo presupuestado y lo ya gastado, más lo
+ * gastado fuera de ellas. Así escribir en una casilla lo que ya se gastó no cambia el total. `movs` llega ya en la
+ * moneda principal.
+ */
+export function gastoTotalDelMesEnCurso(categorias, clave, movs) {
+  const delMes = (movs || []).filter((m) => m.tipo === 'gasto' && claveMes(m.fecha) === clave);
+  const contados = new Set();
+  let total = 0;
+  for (const r of ramasConPresupuesto(categorias, clave)) {
+    const ids = descendientes(categorias, r.categoria.id);
+    let gastado = 0;
+    for (const m of delMes) {
+      if (!ids.has(m.categoria)) continue;
+      gastado += m.importe;
+      contados.add(m);
+    }
+    total += Math.max(r.presupuesto, gastado);
+  }
+  return delMes.reduce((t, m) => t + (contados.has(m) ? 0 : m.importe), total);
+}
+
 // ---------- Tabla de presupuestos mes a mes (v0.43) ----------
 
 /**

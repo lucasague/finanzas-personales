@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '20a24147de';
+const BUILD = '9eb78441a8';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2663,7 +2663,8 @@ function modeloPresupuesto() {
     meses.forEach((k) => celdas.set(`p${pie.length - 1}:${k}`, valor(k)));
   };
   filaPie('Gasto', (k) => {
-    const v = k < actual ? realDe.get(k)?.gastos || 0 : C.presupuestoTotalDelMes(datos.categorias, k);
+    const v = k < actual ? realDe.get(k)?.gastos || 0
+      : k === actual ? C.gastoTotalDelMesEnCurso(datos.categorias, k, movs) : C.presupuestoTotalDelMes(datos.categorias, k);
     return v ? `<span class="gasto">−${esc(din(v))}</span>` : '—';
   });
   const tasasT = tasas;
@@ -2781,7 +2782,7 @@ function pintarPresupuesto() {
     html += `<tr class="${p.clase}"><td class="col-nombre">${esc(p.etiqueta)}</td><td class="col-prom"></td><td></td>${m.meses.map((k) => `<td data-k="p${i}:${k}">${m.celdas.get(`p${i}:${k}`)}</td>`).join('')}</tr>`;
   });
   html += `</tfoot></table></div>
-    <p class="explica">En cada categoría, «Año» enseña el total del año y debajo el promedio al mes (lo gastado más lo presupuestado). En una subcategoría puedes escribir ahí el presupuesto de todo el año: se quita lo ya gastado en los meses cerrados y el resto se reparte entre los que quedan. «Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo presupuestado entero y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
+    <p class="explica">En cada categoría, «Año» enseña el total del año y debajo el promedio al mes (lo gastado más lo presupuestado). En una subcategoría puedes escribir ahí el presupuesto de todo el año: se quita lo ya gastado en los meses cerrados y el resto se reparte entre los que quedan. «Empieza con» es, este mes, lo que tienes hoy. Este mes, «Gasto» es lo ya gastado más lo que falta del presupuesto y «Al cerrar» solo cuenta lo que aún falta por gastar y por entrar. ◆ = la categoría tiene su propio presupuesto, que manda sobre el de sus subcategorías. ${m.proy?.fuera ? '«Al cerrar» va todo junto en dólares.' : ''}${m.proy?.fuera?.length ? ` Sin contar ${esc(listaY(m.proy.fuera))}: falta el tipo de cambio.` : ''}</p></div>`;
   $('#vista-presupuesto').innerHTML = html;
 }
 
