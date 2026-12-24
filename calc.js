@@ -35,7 +35,7 @@ export const CUENTAS_POR_DEFECTO = [
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
   'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-export const VERSION_DATOS = 10; // 10: presupuesto por mes y proyección (v0.40)
+export const VERSION_DATOS = 11; // 11: fotos de presupuestos y proyección (v0.55)
 export const INICIO_AÑO_POR_DEFECTO = 9; // septiembre: el año va de septiembre a agosto
 
 export function datosIniciales() {
@@ -56,6 +56,7 @@ export function datosIniciales() {
     iconosAuto: true, // ya se pusieron los iconos por el nombre (ver ponerIconos)
     eventos: [], // calendario: cumpleaños, eventos y fechas importantes
     compra: [], // lista de compra
+    fotos: [], // cómo estaban un día la tabla de presupuestos y la proyección (ver "Fotos")
     catalogo: [], // artículos de compra guardados, con su categoría
   };
 }
@@ -655,6 +656,8 @@ export function validarCopia(obj) {
         cambiosFijos: cambiosFijosValidos(obj.cambiosFijos),
         // Hasta la versión 9 no había proyección.
         prevision: validarPrevision(obj.prevision),
+        // Hasta la versión 10 no había fotos.
+        fotos: validarFotos(obj.fotos),
         // Hasta la versión 6 no se ponían iconos por el nombre: se ponen una vez al abrir.
         iconosAuto: obj.iconosAuto === true,
         // Hasta la versión 7 no había calendario ni lista de compra.
@@ -1589,6 +1592,48 @@ export function proyeccion({ saldos = {}, desde, n = 12, esperados = [], esperad
     return { clave: f.clave, enCurso: f.enCurso, filas };
   });
   return { monedas, monedaGasto, meses: res, negativos: res.filter((f) => Object.values(f.filas).some((x) => x.cierre < 0)).map((f) => f.clave) };
+}
+
+// ---------- Fotos (v0.55) ----------
+// Una foto es la tabla de presupuestos y la proyección tal como estaban un día, ya en cifras: no cambia aunque luego
+// se apunten gastos. Sirve para ver cómo van fluctuando.
+// { id, fecha, año (primer mes), meses, moneda, filas: [{ nombre, nivel, total, v: [c|null] }],
+//   pie: [{ etiqueta, moneda, cierre, v }], proy: { monedas, meses: [{ clave, filas: { moneda: { entra, sale, cierre } } }] } }
+
+export function validarFotos(lista) {
+  if (!Array.isArray(lista)) return [];
+  const valores = (v, n) => Array.from({ length: n }, (_, i) => (Array.isArray(v) && Number.isInteger(v[i]) ? v[i] : null));
+  const res = [];
+  for (const f of lista) {
+    if (!f || typeof f.id !== 'string' || !esFechaISO(f.fecha) || !Array.isArray(f.meses) || !Array.isArray(f.filas)
+      || !Array.isArray(f.pie) || !f.proy || !Array.isArray(f.proy.meses) || !Array.isArray(f.proy.monedas)) continue;
+    const n = f.meses.length;
+    res.push({
+      id: f.id,
+      fecha: f.fecha,
+      año: String(f.año || f.meses[0]),
+      meses: f.meses.map(String),
+      moneda: MONEDAS[f.moneda] ? f.moneda : 'MXN',
+      filas: f.filas.filter(Boolean).map((x) => ({ nombre: String(x.nombre || '').slice(0, 60), nivel: Number(x.nivel) || 0, total: x.total === true, v: valores(x.v, n) })),
+      pie: f.pie.filter(Boolean).map((x) => ({ etiqueta: String(x.etiqueta || ''), moneda: MONEDAS[x.moneda] ? x.moneda : 'MXN', cierre: x.cierre === true, v: valores(x.v, n) })),
+      proy: {
+        monedas: f.proy.monedas.filter((mo) => MONEDAS[mo]),
+        meses: f.proy.meses.filter((m) => m && m.filas).map((m) => ({ clave: String(m.clave), filas: m.filas })),
+      },
+    });
+  }
+  return res.sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+/** La lista con la foto nueva: una por día (y año); la de hoy sustituye a la que se hubiera hecho antes hoy. */
+export function ponerFoto(fotos, foto) {
+  return [...(fotos || []).filter((f) => !(f.fecha === foto.fecha && f.año === foto.año)), foto]
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+/** Total del año de una fila de una foto (lo gastado más lo presupuestado); null si no tiene nada. */
+export function totalFoto(v) {
+  return v.some((x) => x != null) ? v.reduce((t, x) => t + (x || 0), 0) : null;
 }
 
 // ---------- Traer datos de Wallet (BudgetBakers) ----------

@@ -573,3 +573,15 @@ main:has(#vista-presupuesto:not([hidden])) { max-width: none; padding-left: 6px;
 .tabla-pres tfoot td { position: static; }
 .tabla-pres tfoot td.col-nombre, .tabla-pres tfoot td.col-prom { position: sticky; }
 .tabla-pres .col-nombre .plegar { width: 28px; min-height: 36px; margin: -6px 0; font-size: 1.3rem; cursor: pointer; }
+
+/* Fotos de presupuestos y proyección (v0.55) */
+main:has(#vista-fotos:not([hidden])) { max-width: none; padding-left: 6px; padding-right: 6px; }
+.foto-titulo { padding: 0 16px; }
+.tabla-fotos { width: max-content; min-width: 100%; }
+.tabla-fotos th, .tabla-fotos td { padding-left: 10px; white-space: nowrap; }
+.tabla-fotos .col-nombre { position: sticky; left: 0; background: var(--superficie); text-align: left; min-width: 7rem; max-width: 9rem; white-space: normal; z-index: 1; }
+.tabla-fotos .sangria { display: inline-block; width: 12px; }
+.tabla-fotos tr.cabecera-fila td { font-weight: 700; }
+.tabla-fotos tfoot tr.cierre td { font-weight: 700; }
+.tabla-fotos th:first-child, .tabla-fotos td:first-child { padding-left: 14px; }
+.tabla-fotos th:last-child, .tabla-fotos td:last-child { padding-right: 14px; }

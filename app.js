@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = 'f0b7ea580c';
+const BUILD = '9fb47d7bc3';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -34,7 +34,7 @@ let ultimoTipoEvento = 'evento';
 let editandoGuardados = false; // en la Compra, si se están quitando artículos guardados
 let cuentasSel = []; // en el Resumen, las cuentas tocadas en «Saldo de cada cuenta» (v0.31)
 let cuentasVerHasta = 30; // cuántos movimientos de esas cuentas se ven antes de «Ver más»
-const VISTAS = ['resumen', 'movimientos', 'historial', 'calendario', 'compra', 'ajustes', 'proyeccion', 'presupuesto'];
+const VISTAS = ['resumen', 'movimientos', 'historial', 'calendario', 'compra', 'ajustes', 'proyeccion', 'presupuesto', 'fotos'];
 let vistaPrevia = 'resumen'; // de dónde se llegó a la Proyección, para volver
 let mesesProy = 12; // cuántos meses enseña la Proyección
 
@@ -213,9 +213,9 @@ function pintar() {
   $('#nombre-mes').setAttribute('aria-label', porAño ? 'Volver al año actual' : 'Volver al mes actual');
   $('[data-accion="mes-anterior"]').setAttribute('aria-label', porAño ? `${unidad} anterior` : 'Mes anterior');
   $('[data-accion="mes-siguiente"]').setAttribute('aria-label', porAño ? `${unidad} siguiente` : 'Mes siguiente');
-  $('#selector-mes').style.visibility = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' || vista === 'presupuesto' ? 'hidden' : 'visible';
+  $('#selector-mes').style.visibility = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' || vista === 'presupuesto' || vista === 'fotos' ? 'hidden' : 'visible';
   $('#selector-mes').classList.toggle('anual', porAño);
-  $('.fab').hidden = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' || vista === 'presupuesto';
+  $('.fab').hidden = vista === 'ajustes' || vista === 'compra' || vista === 'proyeccion' || vista === 'presupuesto' || vista === 'fotos';
   $('.fab').setAttribute('aria-label', vista === 'calendario' ? 'Apuntar una fecha' : 'Apuntar un movimiento');
   for (const v of VISTAS) {
     $(`#vista-${v}`).hidden = v !== vista;
@@ -232,6 +232,7 @@ function pintar() {
   if (vista === 'ajustes') pintarAjustes();
   if (vista === 'proyeccion') pintarProyeccion();
   if (vista === 'presupuesto') pintarPresupuesto();
+  if (vista === 'fotos') pintarFotos();
 }
 
 function pintarResumen() {
@@ -2543,6 +2544,7 @@ function pintarProyeccion() {
       <p class="explica">Cuánto tendrías al cerrar cada mes: empieza con lo que tienes hoy en tus cuentas, suma lo que esperas ingresar y resta lo que prevés gastar. ${r.fuera ? 'Todo va junto en dólares. ' : ''}Este mes solo cuenta lo que falta: lo esperado que aún no ha entrado y lo previsto que aún no has gastado.</p>
       <p class="subtitulo">Tienes hoy: <strong>${esc(hoyTxt)}</strong></p>
       <button type="button" class="boton-linea" data-accion="ver-presupuesto">Ver la tabla de presupuestos mes a mes ›</button>
+      ${botonesFoto()}
     </div>
     <div class="tarjeta">
       <h2>De dónde sale el gasto</h2>
@@ -2628,6 +2630,131 @@ function guardarPrevisto() {
   pintar();
 }
 
+// ---------- Fotos de presupuestos y proyección (v0.55) ----------
+// Juan (24/12/2026): guardar una «fotografía» de las dos tablas para ver cómo van fluctuando con el gasto real.
+
+let fotoAbierta = null; // id de la foto que se está viendo; null = la lista y la comparación
+let vistaFotos = 'presupuesto'; // a dónde se vuelve
+
+const botonesFoto = () => `<button type="button" class="boton-linea" data-accion="foto-guardar">📸 Guardar foto de hoy</button>
+  ${datos.fotos?.length ? `<button type="button" class="boton-linea" data-accion="ver-fotos">Ver mis fotos (${datos.fotos.length}) ›</button>` : ''}`;
+
+/** Las dos tablas como están ahora, en cifras. */
+function hacerFoto() {
+  const m = modeloPresupuesto();
+  const proy = calcularProyeccion(12);
+  const filas = m.filas.map((f) => ({
+    nombre: `${f.categoria.emoji ? `${f.categoria.emoji} ` : ''}${f.categoria.nombre}`,
+    nivel: f.nivel,
+    total: !f.editable && !f.sinSub,
+    v: m.meses.map((k) => {
+      if (k < m.actual || f.sinSub) return k <= m.actual ? f.real[k] || null : null;
+      return (k === m.actual ? f.enCurso : f.presupuesto[k]) || null;
+    }),
+  }));
+  return {
+    id: C.nuevoId(),
+    fecha: C.hoyISO(),
+    año: m.desde,
+    meses: m.meses,
+    moneda: datos.moneda,
+    filas,
+    pie: m.pie.map((p) => ({ etiqueta: p.etiqueta, moneda: p.moneda, cierre: p.clase === 'cierre', v: p.v })),
+    proy: { monedas: proy.monedas, meses: proy.meses.map((f) => ({ clave: f.clave, filas: f.filas })) },
+  };
+}
+
+function guardarFoto() {
+  const antes = datos.fotos || [];
+  const foto = hacerFoto();
+  const repetida = antes.some((f) => f.fecha === foto.fecha && f.año === foto.año);
+  datos.fotos = C.ponerFoto(antes, foto);
+  if (!guardar()) { datos.fotos = antes; return; }
+  if (vista === 'presupuesto') repintarPresupuestoEnSitio(); else pintar();
+  aviso(repetida ? 'Foto de hoy actualizada' : 'Foto guardada');
+}
+
+async function borrarFoto(id) {
+  const ok = await confirmar({ titulo: '¿Borrar esta foto?', texto: 'No se puede deshacer.', si: 'Borrar' });
+  if (!ok) return;
+  datos.fotos = datos.fotos.filter((f) => f.id !== id);
+  if (!guardar()) return;
+  fotoAbierta = null;
+  pintar();
+}
+
+const fechaFoto = (iso) => `${Number(iso.slice(8, 10))} ${C.nombreMes(iso.slice(0, 7)).slice(0, 3).toLowerCase()} ${iso.slice(2, 4)}`;
+const mesFoto = (k) => `${C.nombreMes(k).slice(0, 3)} ${k.slice(2, 4)}`;
+const cifraFoto = (c, mo) => (c == null ? '—' : `${c < 0 ? '−' : ''}${esc(entero(Math.abs(c), mo))}`);
+const celdaFoto = (c, mo) => `<td class="${c < 0 ? 'gasto' : ''}">${cifraFoto(c, mo)}</td>`;
+
+/** Una tabla de comparación: una fila por cosa, una columna por foto. */
+function tablaComparar(titulo, explica, fotos, filas) {
+  if (!filas.length) return '';
+  return `<div class="tarjeta tabla-pres-caja"><h2 class="foto-titulo">${esc(titulo)}</h2><p class="explica foto-titulo">${esc(explica)}</p>
+    <div class="tabla-ancha"><table class="tabla-esperado tabla-fotos"><thead><tr><th class="col-nombre"></th>${fotos.map((f) => `<th>${esc(f.rotulo)}</th>`).join('')}</tr></thead>
+    <tbody>${filas.map((x) => `<tr class="${x.total ? 'cabecera-fila' : ''}"><td class="col-nombre">${x.nombre}</td>${x.celdas.join('')}</tr>`).join('')}</tbody></table></div></div>`;
+}
+
+function compararFotos() {
+  const hoy = C.hoyISO();
+  const actual = hacerFoto();
+  // Las guardadas y, al final, cómo está ahora (del mismo año que se está viendo).
+  const fotos = [...datos.fotos.filter((f) => f.año === actual.año).map((f) => ({ ...f, rotulo: fechaFoto(f.fecha) })),
+    { ...actual, rotulo: 'Ahora', fecha: hoy }];
+  const mo = actual.proy.monedas[0] || datos.moneda;
+  const meses = [...new Set(fotos.flatMap((f) => f.proy.meses.map((m) => m.clave)))].sort();
+  const cierreDe = (f, k) => f.proy.meses.find((m) => m.clave === k)?.filas[mo]?.cierre ?? null;
+  const gastoDe = (f, k) => { const i = f.meses.indexOf(k); return i < 0 ? null : f.pie[0]?.v[i] ?? null; };
+  const porMes = (claves, de, moneda) => claves.map((k) => ({ nombre: esc(mesFoto(k)), celdas: fotos.map((f) => celdaFoto(de(f, k), moneda)) }));
+  const nombres = [];
+  for (const f of fotos) for (const x of f.filas) if (!nombres.some((n) => n.nombre === x.nombre && n.nivel === x.nivel)) nombres.push(x);
+  const porCategoria = nombres.map((n) => ({
+    nombre: `${'<span class="sangria"></span>'.repeat(n.nivel)}${esc(n.nombre)}`,
+    total: n.total,
+    celdas: fotos.map((f) => { const x = f.filas.find((y) => y.nombre === n.nombre && y.nivel === n.nivel); return celdaFoto(x ? C.totalFoto(x.v) : null, f.moneda); }),
+  }));
+  return tablaComparar('Al cerrar cada mes', 'Con cuánto terminarías cada mes según cada foto.', fotos, porMes(meses, cierreDe, mo))
+    + tablaComparar('Gasto de cada mes', 'Lo gastado en los meses que ya pasaron y lo previsto en los demás.', fotos, porMes(actual.meses, gastoDe, actual.moneda))
+    + tablaComparar('Gasto del año por categoría', 'El total del año de cada categoría en cada foto.', fotos, porCategoria);
+}
+
+/** Una foto tal como se guardó: sus dos tablas, sin casillas. */
+function pintarUnaFoto(f) {
+  const mesDeFoto = f.fecha.slice(0, 7);
+  const th = f.meses.map((k) => `<th class="${k < mesDeFoto ? 'pasado' : ''}">${esc(mesFoto(k))}</th>`).join('');
+  const celdas = (v, mo) => v.map((c) => celdaFoto(c, mo)).join('');
+  let html = `<div class="tarjeta tabla-pres-caja"><h2 class="foto-titulo">Presupuestos el ${esc(fechaFoto(f.fecha))}</h2>
+    <div class="tabla-ancha"><table class="tabla-esperado tabla-fotos"><thead><tr><th class="col-nombre"></th>${th}</tr></thead><tbody>
+    ${f.filas.map((x) => `<tr class="${x.total ? 'cabecera-fila' : ''}"><td class="col-nombre">${'<span class="sangria"></span>'.repeat(x.nivel)}${esc(x.nombre)}</td>${celdas(x.v, f.moneda)}</tr>`).join('')}
+    </tbody><tfoot>${f.pie.map((p) => `<tr class="${p.cierre ? 'cierre' : ''}"><td class="col-nombre">${esc(p.etiqueta)}</td>${celdas(p.v, p.moneda)}</tr>`).join('')}</tfoot></table></div></div>`;
+  for (const mo of f.proy.monedas) {
+    html += `<div class="tarjeta"><h2>Proyección el ${esc(fechaFoto(f.fecha))}${f.proy.monedas.length > 1 ? ` (${esc(mo)})` : ''}</h2>
+      <table class="tabla-esperado tabla-proy"><thead><tr><th></th><th>Entra</th><th>Sale</th><th>Al cerrar</th></tr></thead><tbody>
+      ${f.proy.meses.map((m) => { const x = m.filas[mo] || {}; return `<tr class="${x.cierre < 0 ? 'neg' : ''}"><td>${esc(mesFoto(m.clave))}</td><td>${cifraFoto(x.entra, mo)}</td><td>${cifraFoto(x.sale, mo)}</td><td class="cierre">${cifraFoto(x.cierre, mo)}</td></tr>`; }).join('')}
+      </tbody></table></div>`;
+  }
+  return `${html}<div class="tarjeta"><button type="button" class="boton peligro" data-accion="foto-borrar">Borrar esta foto</button></div>`;
+}
+
+function pintarFotos() {
+  const fotos = datos.fotos || [];
+  const abierta = fotos.find((f) => f.id === fotoAbierta);
+  if (!abierta) fotoAbierta = null;
+  let html = `<button type="button" class="boton-linea" data-accion="foto-volver">‹ Volver</button>`;
+  if (abierta) html += pintarUnaFoto(abierta);
+  else {
+    html += `<div class="tarjeta"><h2>Mis fotos</h2>
+      <p class="explica">Cada foto guarda cómo estaban ese día la tabla de presupuestos y la proyección. Toca una para verla entera.</p>
+      ${[...fotos].reverse().map((f) => `<button type="button" class="cat-edit" data-accion="foto-abrir" data-id="${esc(f.id)}"><span class="emoji" aria-hidden="true">📸</span>
+        <span class="texto">${esc(fechaFoto(f.fecha))}<br><span class="detalle">Año ${esc(C.nombreAño(f.año))}</span></span><span class="flecha" aria-hidden="true">›</span></button>`).join('')
+        || '<p class="subtitulo">Aún no hay ninguna.</p>'}
+    </div>`;
+    if (fotos.length) html += compararFotos();
+  }
+  $('#vista-fotos').innerHTML = html;
+}
+
 // ---------- Presupuestos mes a mes (v0.43) ----------
 // Una tabla: cada subcategoría con lo que se gastó cada mes, su promedio y, en los meses de hoy en adelante, una
 // casilla para poner el presupuesto. Debajo, cómo se mueve el dinero mes a mes con lo que se va poniendo.
@@ -2658,38 +2785,28 @@ function modeloPresupuesto() {
     }
   });
   const pie = [];
-  const filaPie = (etiqueta, valor, clase = '') => {
-    pie.push({ etiqueta, clase });
-    meses.forEach((k) => celdas.set(`p${pie.length - 1}:${k}`, valor(k)));
+  const filaPie = (etiqueta, numero, pinta, clase = '', moneda = datos.moneda) => {
+    const v = meses.map(numero);
+    pie.push({ etiqueta, clase, moneda, v });
+    meses.forEach((k, i) => celdas.set(`p${pie.length - 1}:${k}`, v[i] == null ? '—' : pinta(v[i])));
   };
-  filaPie('Gasto', (k) => {
-    const v = k < actual ? realDe.get(k)?.gastos || 0
-      : k === actual ? C.gastoTotalDelMesEnCurso(datos.categorias, k, movs) : C.presupuestoTotalDelMes(datos.categorias, k);
-    return v ? `<span class="gasto">−${esc(din(v))}</span>` : '—';
-  });
-  const tasasT = tasas;
-  filaPie('Ingreso', (k) => {
-    const v = k < actual ? realDe.get(k)?.ingresos || 0
-      : Math.max(realDe.get(k)?.ingresos || 0, C.esperadoDelMes(datos.esperados, k, datos.moneda, tasasT, datos.esperadosMes).total);
-    return v ? `<span class="ingreso">+${esc(din(v))}</span>` : '—';
-  });
+  filaPie('Gasto', (k) => (k < actual ? realDe.get(k)?.gastos || 0
+    : k === actual ? C.gastoTotalDelMesEnCurso(datos.categorias, k, movs) : C.presupuestoTotalDelMes(datos.categorias, k)) || null,
+  (v) => `<span class="gasto">−${esc(din(v))}</span>`);
+  filaPie('Ingreso', (k) => (k < actual ? realDe.get(k)?.ingresos || 0
+    : Math.max(realDe.get(k)?.ingresos || 0, C.esperadoDelMes(datos.esperados, k, datos.moneda, tasas, datos.esperadosMes).total)) || null,
+  (v) => `<span class="ingreso">+${esc(din(v))}</span>`);
   const monedas = proy ? proy.monedas : [];
+  const conSigno = (c, mo) => `${c < 0 ? '−' : ''}${esc(entero(Math.abs(c), mo))}`;
+  const delProy = (k, mo, campo) => proy.meses.find((x) => x.clave === k)?.filas[mo][campo] ?? null;
   // Juan (21/12/2026): se ve de dónde parte: este mes, lo que tiene hoy; después, lo que quedó el mes anterior.
   for (const mo of monedas) {
-    filaPie(monedas.length > 1 ? `Empieza con (${mo})` : 'Empieza con', (k) => {
-      const m = proy.meses.find((x) => x.clave === k);
-      if (!m) return '—';
-      const c = m.filas[mo].inicio;
-      return `<span class="${c < 0 ? 'gasto' : ''}">${c < 0 ? '−' : ''}${esc(entero(Math.abs(c), mo))}</span>`;
-    });
+    filaPie(monedas.length > 1 ? `Empieza con (${mo})` : 'Empieza con', (k) => delProy(k, mo, 'inicio'),
+      (c) => `<span class="${c < 0 ? 'gasto' : ''}">${conSigno(c, mo)}</span>`, '', mo);
   }
   for (const mo of monedas) {
-    filaPie(monedas.length > 1 ? `Al cerrar (${mo})` : 'Al cerrar', (k) => {
-      const m = proy.meses.find((x) => x.clave === k);
-      if (!m) return '—';
-      const c = m.filas[mo].cierre;
-      return `<span class="${c < 0 ? 'gasto' : ''}"><strong>${c < 0 ? '−' : ''}${esc(entero(Math.abs(c), mo))}</strong></span>`;
-    }, 'cierre');
+    filaPie(monedas.length > 1 ? `Al cerrar (${mo})` : 'Al cerrar', (k) => delProy(k, mo, 'cierre'),
+      (c) => `<span class="${c < 0 ? 'gasto' : ''}"><strong>${conSigno(c, mo)}</strong></span>`, 'cierre', mo);
   }
   return { filas, meses, actual, celdas, pie, desde, proy };
 }
@@ -2746,6 +2863,7 @@ function pintarPresupuesto() {
         <button type="button" class="icono" data-accion="pres-año" data-n="1" aria-label="Año siguiente">›</button>
       </div>
       <button type="button" class="boton-linea" data-accion="pres-subs">${todasPlegadas ? 'Mostrar subcategorías' : 'Ocultar subcategorías'}</button>
+      ${botonesFoto()}
     </div>`;
   if (manual) {
     html += `<div class="tarjeta"><p class="explica">Ahora la Proyección usa el gasto que pusiste tú a mano, no estos presupuestos, así que «Al cerrar» no los sigue.</p>
@@ -3694,6 +3812,13 @@ document.addEventListener('click', (e) => {
     case 'rej-rellenar': rellenarRejilla(el.dataset.rejilla); break;
     case 'ver-proyeccion': vistaPrevia = vista; vista = 'proyeccion'; pintar(); window.scrollTo(0, 0); break;
     case 'ver-presupuesto': if (vista !== 'proyeccion') vistaPrevia = vista; vista = 'presupuesto'; añoPres = null; pintar(); window.scrollTo(0, 0); break;
+    case 'foto-guardar': guardarFoto(); break;
+    case 'ver-fotos': vistaFotos = vista; fotoAbierta = null; vista = 'fotos'; pintar(); window.scrollTo(0, 0); break;
+    case 'foto-abrir': fotoAbierta = el.dataset.id; pintarFotos(); window.scrollTo(0, 0); break;
+    case 'foto-borrar': borrarFoto(fotoAbierta); break;
+    case 'foto-volver':
+      if (fotoAbierta) fotoAbierta = null; else vista = vistaFotos === 'proyeccion' ? 'proyeccion' : 'presupuesto';
+      pintar(); window.scrollTo(0, 0); break;
     case 'pres-volver': vista = vistaPrevia && vistaPrevia !== 'presupuesto' ? vistaPrevia : 'resumen'; pintar(); window.scrollTo(0, 0); break;
     case 'pres-año': añoPres = C.moverMes(añoPres || añoDeHoy(), 12 * Number(el.dataset.n)); pintarPresupuesto(); break;
     case 'pres-prom': copiarPromedio(el.dataset.cat); break;
