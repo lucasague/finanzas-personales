@@ -1462,7 +1462,11 @@ export function tablaPresupuesto(movs, categorias, meses, actual) {
         if (propio != null) { presupuesto[k] = propio; manda[k] = true; } else presupuesto[k] = suma || null;
       } else presupuesto[k] = propio;
     }
-    const f = { categoria: orig, nivel, editable: !hijos.length, real, presupuesto, manda, promedio: promedioDe(real), idx: salida.length };
+    // Mes en curso: lo gastado más lo que falta del presupuesto (lo mayor de los dos), sumando de abajo arriba.
+    const enCurso = !hijos.length || manda[actual]
+      ? Math.max(presupuesto[actual] || 0, real[actual] || 0)
+      : hijos.reduce((t, h) => t + h.enCurso, propioReal[actual] || 0);
+    const f = { categoria: orig, nivel, editable: !hijos.length, real, presupuesto, manda, enCurso, promedio: promedioDe(real), idx: salida.length };
     return { ...f, hijos, propioReal };
   };
   const aplanar = (f) => {

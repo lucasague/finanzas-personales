@@ -1,7 +1,7 @@
 import * as C from './calc.js';
 import * as S from './sincro.js';
 
-const BUILD = '9eb78441a8';
+const BUILD = 'f0b7ea580c';
 const CLAVE_DATOS = 'finanzas.datos.v1';
 const $ = (sel) => document.querySelector(sel);
 
@@ -2652,7 +2652,7 @@ function modeloPresupuesto() {
     if (!f.editable) celdas.set(`a${i}`, celdaAño(f, { meses, actual }));
     for (const k of meses) {
       if (!f.editable && !f.sinSub && k >= actual) {
-        const p = f.presupuesto[k];
+        const p = k === actual ? f.enCurso : f.presupuesto[k];
         celdas.set(`f${i}:${k}`, p ? `${f.manda[k] ? '<span title="Presupuesto propio de esta categoría">◆ </span>' : ''}${esc(din(p))}` : '—');
       }
     }
@@ -2811,8 +2811,9 @@ function textoAnual(f, m) {
 
 // El total del año de una categoría con subcategorías y, debajo, su promedio al mes (lo gastado más lo presupuestado).
 function celdaAño(f, m) {
-  if (!m.meses.some((k) => k >= m.actual && f.presupuesto[k])) return '—';
-  const total = m.meses.reduce((t, k) => t + ((k < m.actual ? f.real[k] : f.presupuesto[k]) || 0), 0);
+  const de = (k) => (k < m.actual ? f.real[k] : k === m.actual ? f.enCurso : f.presupuesto[k]) || 0;
+  if (!m.meses.some((k) => k >= m.actual && de(k))) return '—';
+  const total = m.meses.reduce((t, k) => t + de(k), 0);
   return `<strong>${esc(entero(total))}</strong><span class="prom-año">${esc(entero(Math.round(total / m.meses.length)))} al mes</span>`;
 }
 
